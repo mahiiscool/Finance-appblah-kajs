@@ -1,5 +1,20 @@
 [
   {
+    "v": 42,
+    "date": "2026-11-29",
+    "title": "Customize Home",
+    "items": [
+      {
+        "type": "new",
+        "text": "You can now change your Home screen. Tap Customize this screen at the bottom of Home, or find it in More and Settings. Show or hide any card and move cards up or down, then put it back to the default whenever you want."
+      },
+      {
+        "type": "change",
+        "text": "By default, the Gas card now sits right under your spending money for the week, so it is easier to find."
+      }
+    ]
+  },
+  {
     "v": 41,
     "date": "2026-11-27",
     "title": "Extras: oil top offs",
@@ -22,7 +37,8 @@
       },
       {
         "type": "new",
-        "text": "Quick setup now asks if you want to track your car's oil use. Oil entries are saved in your backup."},
+        "text": "Quick setup now asks if you want to track your car's oil use. Oil entries are saved in your backup."
+      },
       {
         "type": "new",
         "text": "When Oil top offs is on, Home shows an Oil card for each car with when the next check is due and quick buttons to log adding oil or a check."

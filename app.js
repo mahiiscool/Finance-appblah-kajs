@@ -37,7 +37,7 @@
   function defaultState() {
     const amounts = { gas: 150, insurance: 200, flexpay: 53.66, dad: 136.82, phone: 54, gym: 25, haircut: 42, subs: 41.99, food: 0, fun: 0, shop: 0, amazon: 0, other: 0 };
     return {
-      v: 1, persona: 'mahi', mode: 'school', extras: {}, oil: { cars: [], logs: [] },
+      v: 1, persona: 'mahi', mode: 'school', extras: {}, oil: { cars: [], logs: [] }, homeLayout: null,
       cats: [
         { id: 'gas', name: 'Gas', kind: 'fixed' }, { id: 'insurance', name: 'Car insurance', kind: 'fixed' },
         { id: 'flexpay', name: 'Flex pay', kind: 'fixed' }, { id: 'dad', name: "Dad's payment", kind: 'fixed' },
@@ -105,7 +105,7 @@
   }
 
   // Switching to a blank budget keeps everything you logged. Only the budget, bills, preloaded rules, and goal targets start over.
-  const KEEP = ['expenses', 'ious', 'accounts', 'paychecks', 'transfers', 'covers', 'pulled', 'incomeFix', 'leftover', 'lastBackup', 'lastImport', 'csvMap', 'setupDone', 'paySource', 'lastAccount', 'dismissed', 'tourDone', 'logSeen', 'autoBal', 'balSince', 'balCheck', 'poolSpend', 'spendTypes', 'overCarryInit', 'overCarry', 'overSince', 'rollover', 'rollSince', 'overSettle', 'shortFromSav', 'extras', 'oil'];
+  const KEEP = ['expenses', 'ious', 'accounts', 'paychecks', 'transfers', 'covers', 'pulled', 'incomeFix', 'leftover', 'lastBackup', 'lastImport', 'csvMap', 'setupDone', 'paySource', 'lastAccount', 'dismissed', 'tourDone', 'logSeen', 'autoBal', 'balSince', 'balCheck', 'poolSpend', 'spendTypes', 'overCarryInit', 'overCarry', 'overSince', 'rollover', 'rollSince', 'overSettle', 'shortFromSav', 'extras', 'oil', 'homeLayout'];
   function blankKeep(old) {
     const s = blankState(), pre = defaultState().rules.map((r) => r.match + '|' + r.cat);
     KEEP.forEach((k) => { if (old[k] !== undefined) s[k] = old[k]; });
@@ -614,48 +614,131 @@
     const items = todoItems(); if (!items.length) return '';
     return card('To do', items.map((x) => `<div class="item"><p class="${x.cls || ''}">${x.text}</p><div class="btns"><button class="btn small primary" data-act="${x.act}" ${Object.entries(x.data).map(([k, v]) => `data-${k}="${esc(String(v))}"`).join(' ')}>${x.btn}</button>${x.skip ? `<button class="btn small" data-act="todoSkip" data-k="${esc(x.k)}">${x.skip}</button>` : ''}<button class="btn small" data-act="todoLater" data-k="${esc(x.k)}">Later</button></div></div>`).join(''));
   }
+  // ---------- Home layout: which cards show on Home, and in what order ----------
+  const HOME_DEFAULT = ['week', 'gas', 'todo', 'oil', 'sunday', 'setup', 'cardwarn', 'recent', 'bills', 'savings', 'owed', 'nextbill', 'streak', 'links'];
+  const HOME_NAMES = {
+    week: ['Spending money this week', 'The ring and what you have left to spend'],
+    gas: ['Gas this month', 'Fill ups and your gas budget'],
+    todo: ['To do reminders', 'Paychecks, bills, backups, and other things that need you'],
+    oil: ['Oil', 'Only shows when Oil top offs is on in Settings'],
+    sunday: ['Sunday review', 'Shows on Sundays'],
+    setup: ['Finish setup and missing info', 'Shows only when something is missing'],
+    cardwarn: ['Card warning', 'Shows only when cards owe more than you have'],
+    recent: ['Recent weeks', 'How the last 4 weeks went'],
+    bills: ['Bills this month', 'How many bills are paid'],
+    savings: ['Savings', 'Your goals and savings'],
+    owed: ['Owed to me', 'Money friends owe you'],
+    nextbill: ['Next bill due', 'The next bill coming up'],
+    streak: ['Takeout streak', 'Days since your last food purchase'],
+    links: ['Can I afford this and Reports', 'Two shortcut buttons']
+  };
+  // Always returns a safe layout, even if saved data is missing or odd. New cards from an update land at the end.
+  function homeLayout() {
+    const L = S && S.homeLayout && typeof S.homeLayout === 'object' ? S.homeLayout : {}, seen = new Set(), order = [];
+    (Array.isArray(L.order) ? L.order : []).forEach((id) => { if (HOME_DEFAULT.includes(id) && !seen.has(id)) { seen.add(id); order.push(id); } });
+    HOME_DEFAULT.forEach((id) => { if (!seen.has(id)) order.push(id); });
+    const hidden = new Set((Array.isArray(L.hidden) ? L.hidden : []).filter((id) => HOME_DEFAULT.includes(id)));
+    return { order, hidden };
+  }
+  function homeSave(lay) { S.homeLayout = { order: lay.order.slice(), hidden: [...lay.hidden] }; save(); render(); }
+  function homeInit() { if (S.homeLayout !== null && (typeof S.homeLayout !== 'object' || Array.isArray(S.homeLayout))) S.homeLayout = null; if (S.homeLayout === undefined) S.homeLayout = null; }
+
   function Home() {
     const t = C.today(), mk = C.monthKey(t), b = budgetOf();
     let h = `<div class="head"><h1 class="title">Home</h1><div class="row g8"><button class="helpbtn" data-act="openMore" data-v="guide" aria-label="Help: how to use this app"><span class="q">?</span>Help</button><button class="icon-btn" data-act="settings" aria-label="Settings">${ICON.gear}</button></div></div><div class="sub">${C.longDate(t)}${mahi() || S.mode === 'summer' ? ', ' + (S.mode === 'school' ? 'school year' : 'summer') + ' budget' : ''}</div>`;
-
     const ws = C.weekStart(t);
-    h += card('Spending money this week', weekHero(ws, true) + '<div class="btns"><button class="btn primary" data-act="add">Log spending</button><button class="btn" data-act="paycheck">I got paid</button></div>' + weekBreakdown(ws) + '<button class="mt8 btn small" data-act="weekDetail">See this week\'s purchases</button>');
-    h += todoCard();
-    h += oilHomeCard();
-    if (new Date().getDay() === 0 && !S.dismissed['sun' + t]) {
-      const open = S.ious.filter((i) => !i.settled).length;
-      h += card('Sunday review', `<p class="med">Review the week and settle up</p>${(() => { const w = pastWeeks(1)[0]; return w ? `<p class="${w.sp > w.lim ? 'r' : 'g'}">Last week: ${fm(w.sp)} of ${fm(w.lim)}, ${fm(Math.abs(w.lim - w.sp))} ${w.sp > w.lim ? 'over' : 'under'}.</p>` : ''; })()}<p class="muted">${open ? open + ' open IOU' + (open === 1 ? '' : 's') + ' to look at.' : 'No open IOUs.'}</p><div class="btns"><button class="btn" data-act="sundayWeek">Last week's report</button><button class="btn" data-act="sundayIous">IOUs</button></div><button class="mt btn" data-act="dismissSun">Dismiss</button>`, 'note');
-    }
-    if (S.setupDone && (S.setupV || 0) < 2 && !S.dismissed.v2) {
-      h += card('Finish setting up', `<p class="med">New setup steps were added</p><p class="muted">Pay schedule, each credit card, bill due dates, and savings goals. It takes about 3 minutes and fills in everything the app uses.</p><div class="btns"><button class="btn" data-act="dismissV2">Not now</button><button class="btn primary" data-act="quickSetup">Finish setup</button></div>`, 'note');
-    } else if (S.setupV >= 2 && !S.dismissed['gap' + C.monthKey(t)]) {
-      const gaps = setupGaps();
-      if (gaps.length) h += card('Still missing', gaps.map((x) => `<button class="mrow" data-act="openMore" data-v="${x[1]}"><span>${x[0]}</span><span class="chev">&rsaquo;</span></button>`).join('') + '<button class="mt btn small" data-act="dismissGaps">Hide for this month</button>');
-    }
-    if (cardsOwed() > payPool() && cardsOwed() > 0) {
-      h += card('Card warning', `<p class="med r">Cards owe ${fm(cardsOwed())}</p><p>${payName()} has ${fm(payPool())}. You are short ${fm(cardsOwed() - payPool())} before you pay them off.</p>`, 'warn');
-    }
-
-    h += gasCard();
-    const pw = pastWeeks(4), under = pw.filter((w) => w.sp <= w.lim).length;
-    if (pw.length) h += card('Recent weeks', `<p class="med">${under} of ${pw.length} week${pw.length === 1 ? '' : 's'} under the limit</p>` + pw.map((w) => `<div class="row item"><span>${C.shortDate(w.ws)}</span><b class="${w.sp > w.lim ? 'r' : 'g'}">${fm(w.sp)} <span class="muted small">${w.sp > w.lim ? fm(w.sp - w.lim) + ' over' : fm(w.lim - w.sp) + ' under'}</span></b></div>`).join(''));
-
-    const billsDue = S.bills, paidN = billsDue.filter((x) => billPaid(x, mk)).length, unpaid = sum(billsDue.filter((x) => !billPaid(x, mk)), (x) => x.amount);
-    if (billsDue.length) h += card('Bills this month', `<p class="med">${paidN} of ${billsDue.length} paid</p>${bar(paidN / billsDue.length, paidN === billsDue.length ? 'g' : 'b')}<p class="muted">${unpaid > 0 ? fm(unpaid) + ' still to pay from your monthly income.' : 'All paid. Nothing else to plan this month.'}</p><button class="mt8 btn small" data-act="openMore" data-v="bills">Recurring bills</button>`);
-
-    h += savingsCard();
-
-    const owed = S.ious.filter((i) => !i.settled && i.dir === 'owedToMe');
-    const od = owed.filter((i) => C.daysBetween(i.date, t) > 14).length;
-    if (owed.length) h += card('Owed to me', `<p class="big">${fm(sum(owed, remaining))}</p><p class="${od ? 'r' : 'muted'}">${od ? od + ' unpaid for over 14 days' : owed.length + ' open'}</p>`);
-
-    const nb = nextBill();
-    if (nb) h += card('Next bill due', nb ? `<p class="med ${nb.overdue ? 'r' : ''}">${esc(nb.b.name)}, ${fm(nb.b.amount)}</p><p class="muted">${nb.overdue ? 'Overdue since ' : 'Due '}${C.shortDate(nb.date)}</p>` : '<p class="muted">Set due days in Recurring bills to see this.</p><button class="mt btn" data-act="openMore" data-v="bills">Recurring bills</button>');
-
-    const st = takeoutStreak();
-    if (st.has && st.days >= 1) h += card('Takeout streak', `<p class="big">${st.days} day${st.days === 1 ? '' : 's'}</p><p class="muted">${st.has ? 'Since your last food purchase.' : 'No food logged yet.'}</p>`);
-
-    h += `<div class="btns"><button class="btn" data-act="openMore" data-v="afford">Can I afford this?</button><button class="btn" data-act="openMore" data-v="recap">Reports</button></div>`;
+    const sec = {
+      week: () => {
+        let h = '';
+      h += card('Spending money this week', weekHero(ws, true) + '<div class="btns"><button class="btn primary" data-act="add">Log spending</button><button class="btn" data-act="paycheck">I got paid</button></div>' + weekBreakdown(ws) + '<button class="mt8 btn small" data-act="weekDetail">See this week\'s purchases</button>');
+        return h;
+      },
+      gas: () => {
+        let h = '';
+      h += gasCard();
+        return h;
+      },
+      todo: () => {
+        let h = '';
+      h += todoCard();
+        return h;
+      },
+      oil: () => {
+        let h = '';
+      h += oilHomeCard();
+        return h;
+      },
+      sunday: () => {
+        let h = '';
+      if (new Date().getDay() === 0 && !S.dismissed['sun' + t]) {
+        const open = S.ious.filter((i) => !i.settled).length;
+        h += card('Sunday review', `<p class="med">Review the week and settle up</p>${(() => { const w = pastWeeks(1)[0]; return w ? `<p class="${w.sp > w.lim ? 'r' : 'g'}">Last week: ${fm(w.sp)} of ${fm(w.lim)}, ${fm(Math.abs(w.lim - w.sp))} ${w.sp > w.lim ? 'over' : 'under'}.</p>` : ''; })()}<p class="muted">${open ? open + ' open IOU' + (open === 1 ? '' : 's') + ' to look at.' : 'No open IOUs.'}</p><div class="btns"><button class="btn" data-act="sundayWeek">Last week's report</button><button class="btn" data-act="sundayIous">IOUs</button></div><button class="mt btn" data-act="dismissSun">Dismiss</button>`, 'note');
+      }
+        return h;
+      },
+      setup: () => {
+        let h = '';
+      if (S.setupDone && (S.setupV || 0) < 2 && !S.dismissed.v2) {
+        h += card('Finish setting up', `<p class="med">New setup steps were added</p><p class="muted">Pay schedule, each credit card, bill due dates, and savings goals. It takes about 3 minutes and fills in everything the app uses.</p><div class="btns"><button class="btn" data-act="dismissV2">Not now</button><button class="btn primary" data-act="quickSetup">Finish setup</button></div>`, 'note');
+      } else if (S.setupV >= 2 && !S.dismissed['gap' + C.monthKey(t)]) {
+        const gaps = setupGaps();
+        if (gaps.length) h += card('Still missing', gaps.map((x) => `<button class="mrow" data-act="openMore" data-v="${x[1]}"><span>${x[0]}</span><span class="chev">&rsaquo;</span></button>`).join('') + '<button class="mt btn small" data-act="dismissGaps">Hide for this month</button>');
+      }
+        return h;
+      },
+      cardwarn: () => {
+        let h = '';
+      if (cardsOwed() > payPool() && cardsOwed() > 0) {
+        h += card('Card warning', `<p class="med r">Cards owe ${fm(cardsOwed())}</p><p>${payName()} has ${fm(payPool())}. You are short ${fm(cardsOwed() - payPool())} before you pay them off.</p>`, 'warn');
+      }
+        return h;
+      },
+      recent: () => {
+        let h = '';
+      const pw = pastWeeks(4), under = pw.filter((w) => w.sp <= w.lim).length;
+      if (pw.length) h += card('Recent weeks', `<p class="med">${under} of ${pw.length} week${pw.length === 1 ? '' : 's'} under the limit</p>` + pw.map((w) => `<div class="row item"><span>${C.shortDate(w.ws)}</span><b class="${w.sp > w.lim ? 'r' : 'g'}">${fm(w.sp)} <span class="muted small">${w.sp > w.lim ? fm(w.sp - w.lim) + ' over' : fm(w.lim - w.sp) + ' under'}</span></b></div>`).join(''));
+        return h;
+      },
+      bills: () => {
+        let h = '';
+      const billsDue = S.bills, paidN = billsDue.filter((x) => billPaid(x, mk)).length, unpaid = sum(billsDue.filter((x) => !billPaid(x, mk)), (x) => x.amount);
+      if (billsDue.length) h += card('Bills this month', `<p class="med">${paidN} of ${billsDue.length} paid</p>${bar(paidN / billsDue.length, paidN === billsDue.length ? 'g' : 'b')}<p class="muted">${unpaid > 0 ? fm(unpaid) + ' still to pay from your monthly income.' : 'All paid. Nothing else to plan this month.'}</p><button class="mt8 btn small" data-act="openMore" data-v="bills">Recurring bills</button>`);
+        return h;
+      },
+      savings: () => {
+        let h = '';
+      h += savingsCard();
+        return h;
+      },
+      owed: () => {
+        let h = '';
+      const owed = S.ious.filter((i) => !i.settled && i.dir === 'owedToMe');
+      const od = owed.filter((i) => C.daysBetween(i.date, t) > 14).length;
+      if (owed.length) h += card('Owed to me', `<p class="big">${fm(sum(owed, remaining))}</p><p class="${od ? 'r' : 'muted'}">${od ? od + ' unpaid for over 14 days' : owed.length + ' open'}</p>`);
+        return h;
+      },
+      nextbill: () => {
+        let h = '';
+      const nb = nextBill();
+      if (nb) h += card('Next bill due', nb ? `<p class="med ${nb.overdue ? 'r' : ''}">${esc(nb.b.name)}, ${fm(nb.b.amount)}</p><p class="muted">${nb.overdue ? 'Overdue since ' : 'Due '}${C.shortDate(nb.date)}</p>` : '<p class="muted">Set due days in Recurring bills to see this.</p><button class="mt btn" data-act="openMore" data-v="bills">Recurring bills</button>');
+        return h;
+      },
+      streak: () => {
+        let h = '';
+      const st = takeoutStreak();
+      if (st.has && st.days >= 1) h += card('Takeout streak', `<p class="big">${st.days} day${st.days === 1 ? '' : 's'}</p><p class="muted">${st.has ? 'Since your last food purchase.' : 'No food logged yet.'}</p>`);
+        return h;
+      },
+      links: () => {
+        let h = '';
+      h += `<div class="btns"><button class="btn" data-act="openMore" data-v="afford">Can I afford this?</button><button class="btn" data-act="openMore" data-v="recap">Reports</button></div>`;
+        return h;
+      },
+    };
+    const lay = homeLayout();
+    lay.order.forEach((id) => { if (!lay.hidden.has(id)) h += sec[id](); });
+    if (lay.hidden.size >= HOME_DEFAULT.length) h += card('Home is empty', '<p class="muted">You hid every card. Tap Customize this screen below to bring some back.</p>');
+    h += '<button class="mt btn small" data-act="homeEdit">Customize this screen</button>';
     return h;
   }
 
@@ -852,6 +935,7 @@
     ['Your bank statement', 'You can import transactions from your bank as a CSV file, or a screenshot. The app sorts them, skips duplicates, and lists money coming in unchecked so you only tick real refunds.', [['Import', 'openMore', { v: 'import' }]]],
     ['Change your numbers', 'Your income, weekly money, and bills are all in More, Budget and income. Plan check at the top shows if the plan works. A new weekly amount starts this week, and past weeks keep what they had.', [['Budget and income', 'openMore', { v: 'budgetEdit' }]]],
     ['Updates', 'The app looks for a new version by itself whenever you open it. When one is ready, it asks if you want to update. Tap Update, or Not now to wait. Your data is not touched. You can also check by hand in Settings.', [['Open Settings', 'settings', {}]]],
+    ['Customize Home', 'Tap Customize this screen at the bottom of Home, or open it from More or Settings. Use the check box to show or hide a card, and Up and Down to move it. Put it back to the default order any time. It is saved in your backup.', [['Customize Home', 'openMore', { v: 'homeEdit' }]]],
     ['Look and feel', 'In Settings you can pick a theme, a font, and the text size. They only change this phone, never your data.', [['Open Settings', 'settings', {}]]],
     ['Extras', 'Settings has an Extras card with optional tools you can switch on. Oil top offs reminds you to check the oil on a schedule you choose, logs each time you add some, and graphs how fast your car uses it. It works for any car, in quarts or liters, miles or kilometers. It shows up in More once it is on, and it is included in your backup.', [['Open Settings', 'settings', {}]]],
     ['Back up', 'Your data only lives on this phone. Back up every week and save the file somewhere safe, like iCloud Drive or Google Drive. On a new phone, set the app up, then go to Settings and tap Restore backup.', [['Back up now', 'exportBackup', {}]]],
@@ -885,15 +969,22 @@
     if (v === 'budgetEdit') return BudgetEditView();
     if (v === 'rules') return RulesView();
     if (v === 'security') return SecurityView();
+    if (v === 'homeEdit') return HomeEditView();
     if (v === 'bank') return BankView();
     if (v === 'log') return LogView();
     if (v === 'guide') return GuideView();
     if (v === 'oil' && extraOn('oil')) return OilView();
-    const rows = [['guide', 'How to use this app'], ['log', "What's new"], ['bills', 'Recurring bills'], ['household', mahi() ? "Dad's household bills" : 'Household bills'], ['cards', 'Cards and balances'], ['import', 'Import transactions'], ['afford', 'Can I afford this?'], ['recap', 'Weekly and monthly reports'], ['budgetEdit', 'Budget and income'], ['rules', 'Category rules'], ['security', 'Settings: theme, text size, PIN, backup'], ['bank', 'Automatic bank connection']];
+    const rows = [['guide', 'How to use this app'], ['log', "What's new"], ['bills', 'Recurring bills'], ['household', mahi() ? "Dad's household bills" : 'Household bills'], ['cards', 'Cards and balances'], ['import', 'Import transactions'], ['afford', 'Can I afford this?'], ['recap', 'Weekly and monthly reports'], ['budgetEdit', 'Budget and income'], ['homeEdit', 'Customize Home screen'], ['rules', 'Category rules'], ['security', 'Settings: theme, text size, PIN, backup'], ['bank', 'Automatic bank connection']];
     if (extraOn('oil')) rows.splice(rows.length - 2, 0, ['oil', 'Oil top offs']);
     return `<div class="head"><h1 class="title">More</h1></div><div class="sub">Tools and settings</div>` + card('', `<div class="menu">${rows.map((r) => `<button class="mrow" data-act="openMore" data-v="${r[0]}"><span>${r[1]}${r[0] === 'log' && logUnread() ? '<span class="pill b">New</span>' : ''}</span><span class="chev">&rsaquo;</span></button>`).join('')}</div>`) + card('', '<button class="btn" data-act="paycheck">I got paid: plan this paycheck</button><button class="mt btn" data-act="quickSetup">Run setup again</button>');
   }
 
+  function HomeEditView() {
+    const lay = homeLayout(), n = lay.order.length;
+    return `<button class="back" data-act="homeEditBack">Back</button><h1 class="title">Customize Home</h1><div class="sub">Choose what shows on Home and in what order</div>` +
+      card('Home cards', lay.order.map((id, i) => `<div class="item row"><label class="f1 check"><input type="checkbox" data-act="homeShow" data-id="${id}" ${lay.hidden.has(id) ? '' : 'checked'}><span><span class="t">${esc(HOME_NAMES[id][0])}</span><br><span class="muted small">${esc(HOME_NAMES[id][1])}</span></span></label><div class="row g8"><button class="btn small" data-act="homeMove" data-id="${id}" data-d="-1" aria-label="Move ${esc(HOME_NAMES[id][0])} up" ${i === 0 ? 'disabled' : ''}>Up</button><button class="btn small" data-act="homeMove" data-id="${id}" data-d="1" aria-label="Move ${esc(HOME_NAMES[id][0])} down" ${i === n - 1 ? 'disabled' : ''}>Down</button></div></div>`).join('') + '<p class="muted small mt8">Checked cards show on Home, from the top down. Some cards only appear when they have something to say. If you hide To do reminders, you will not see paycheck, bill, or backup reminders on Home.</p>') +
+      card('', '<button class="btn" data-act="homeReset">Put it back to the default order</button>');
+  }
   function BillsView() {
     const mk = ui.bmk || C.monthKey(C.today()), t = C.today();
     let h = back() + `<h1 class="title">Recurring bills</h1><div class="sub">Check a bill to count it as spent</div>` + monthNav(mk, 'bnav');
@@ -1220,6 +1311,7 @@
   function SecurityView() {
     return back() + `<h1 class="title">Settings</h1><div class="sub">Your data never leaves this device</div>` +
       card('Extras', `<p class="muted small">Optional tools. Turn on only what you want. Turning one off hides it and keeps your entries.</p>` + EXTRAS.map((x) => `<label class="item row check"><input type="checkbox" data-act="toggleExtra" data-id="${x[0]}" ${extraOn(x[0]) ? 'checked' : ''}><span><span class="t">${x[1]}</span><br><span class="muted small">${x[2]}</span></span></label>`).join('')) +
+      card('Home screen', '<p class="muted small">Pick which cards show on Home and in what order.</p><button class="btn" data-act="openMore" data-v="homeEdit">Customize Home</button>') +
       card('Font', `<div class="chips">${FONTS.map((f) => `<label class="${getFont() === f[0] ? 'on' : ''}"><button type="button" class="tbtn fb-${f[0]}" data-act="setFont" data-v="${f[0]}">${f[1]}</button></label>`).join('')}</div><p class="muted small mt8">Uses fonts already on your phone, so they can look a little different on iPhone and Android. Only changes this phone.</p>`) +
       card('Theme', `<div class="chips">${THEMES.map((t) => `<label class="${getTheme() === t[0] ? 'on' : ''}"><button type="button" class="tbtn" data-act="setTheme" data-v="${t[0]}"><span class="dot d-${t[0]}"></span>${t[1]}</button></label>`).join('')}</div>`) +
       card('App updates', `<p class="muted small">The app also looks for updates by itself when you open it. This pulls the newest version from GitHub. Your data is not touched.</p><button class="btn" data-act="updateApp">Check for updates</button>`) +
@@ -1898,7 +1990,7 @@
     quickSetup() { setupStart(); },
     dismissBackup() { S.dismissed['bk' + C.today()] = true; save(); render(); },
     dismissSun() { S.dismissed['sun' + C.today()] = true; save(); render(); },
-    openMore(d) { if (d.v === 'log') loadLog(true); ui.tab = 'more'; ui.more = d.v; ui.imp = null; render(); window.scrollTo(0, 0); if (d.v === 'security') fillFaceBox(); if (d.v === 'afford') setTimeout(() => { const p = $('input[name=price]'); if (p) p.focus(); }, 50); },
+    openMore(d) { if (d.v === 'homeEdit') ui.homeFrom = null; if (d.v === 'log') loadLog(true); ui.tab = 'more'; ui.more = d.v; ui.imp = null; render(); window.scrollTo(0, 0); if (d.v === 'security') fillFaceBox(); if (d.v === 'afford') setTimeout(() => { const p = $('input[name=price]'); if (p) p.focus(); }, 50); },
     moreBack() { ui.more = null; ui.imp = null; render(); },
     // IOUs
     addIou() {
@@ -2140,7 +2232,7 @@
     fails = 0; hiddenAt = 0; ui.tab = 'home'; ui.more = null;
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) { /* not supported */ }
     if (S.autoBal && !S.balSince) { S.balSince = C.today(); save(); }
-    extrasInit();
+    extrasInit(); homeInit();
     applyBudgetNov2026();
     removeDadPayment();
     poolSpending();
@@ -2610,6 +2702,18 @@
     rows.splice(1, rows.length - 1, ...rows.slice(1).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)));
     try { await saveFile(rows.map((r) => r.map(q).join(',')).join('\n'), 'oil-log-' + C.today() + '.csv', 'text/csv'); } catch (e) { if (e && e.name !== 'AbortError') toast('Could not share'); }
   };
+
+  // ----- Home layout actions -----
+  actions.homeEdit = () => { ui.homeFrom = ui.tab; ui.tab = 'more'; ui.more = 'homeEdit'; render(); window.scrollTo(0, 0); };
+  actions.homeEditBack = () => { ui.more = null; if (ui.homeFrom === 'home') ui.tab = 'home'; ui.homeFrom = null; render(); window.scrollTo(0, 0); };
+  actions.homeShow = (d, el) => { if (!HOME_DEFAULT.includes(d.id)) return; const lay = homeLayout(); if (el && el.checked) lay.hidden.delete(d.id); else lay.hidden.add(d.id); homeSave(lay); };
+  actions.homeMove = (d) => {
+    const lay = homeLayout(), i = lay.order.indexOf(d.id), j = i + (+d.d === -1 ? -1 : 1);
+    if (i < 0 || j < 0 || j >= lay.order.length) return;
+    [lay.order[i], lay.order[j]] = [lay.order[j], lay.order[i]]; homeSave(lay);
+  };
+  actions.homeReset = () => { S.homeLayout = null; save(); render(); toast('Home is back to the default'); };
+
 
   // ---------- boot ----------
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
