@@ -1,5 +1,24 @@
 [
   {
+    "v": 43,
+    "date": "2026-11-29",
+    "title": "Gas fill ups",
+    "items": [
+      {
+        "type": "new",
+        "text": "The Gas card on Home now shows when your last fill up was and how many days ago, even if it was last month."
+      },
+      {
+        "type": "new",
+        "text": "New Every fill up list shows each time you got gas, newest first, with how many days after the one before and what you paid. It also has the average days between fill ups."
+      },
+      {
+        "type": "new",
+        "text": "Every new entry now remembers the day and time you added it. You will see it in the fill up list and when you open any entry to edit it. Older entries just say they were added before this was tracked."
+      }
+    ]
+  },
+  {
     "v": 42,
     "date": "2026-11-29",
     "title": "Customize Home",

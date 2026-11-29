@@ -352,22 +352,46 @@
     const tot = sum(keys, (k) => by[k]);
     return '<p class="label mt">Where it went</p>' + keys.map((k) => `<div class="rline"><div class="row"><span>${esc(catName(k))}</span><b>${fm(by[k])} <span class="muted small">${Math.round(by[k] / tot * 100)}%</span></b></div>${bar(by[k] / tot, 'b')}</div>`).join('');
   }
+  // ---------- gas: every fill up, newest first ----------
+  function agoText(d) { const n = C.daysBetween(d, C.today()); return n <= 0 ? 'today' : n === 1 ? 'yesterday' : n + ' days ago'; }
+  const gasDate = (d) => C.shortDate(d) + (d.slice(0, 4) !== C.today().slice(0, 4) ? ', ' + d.slice(0, 4) : '');
+  function gasFills() {
+    return S.expenses.filter((e) => e.cat === 'gas' && e.amount > 0 && counted(e)).sort((a, c) => (a.date < c.date ? 1 : a.date > c.date ? -1 : (c.addedAt || '') < (a.addedAt || '') ? -1 : 1));
+  }
+  // When you put the entry in, which can differ from the day you got gas.
+  function addedText(e) {
+    if (!e.addedAt) return 'Added before the app kept track of when entries were added.';
+    const d = new Date(e.addedAt); if (isNaN(d)) return '';
+    const ymd = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+    return 'Added ' + (ymd === C.today() ? 'today' : gasDate(ymd)) + ' at ' + d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) + '.';
+  }
+  function GasView() {
+    const f = gasFills(), t = C.today(), mk = C.monthKey(t);
+    let h = back() + '<h1 class="title">Gas fill ups</h1><div class="sub">Every time you got gas, newest first</div>';
+    if (!f.length) return h + card('No fill ups yet', '<p class="muted">Log a purchase under Gas and it shows up here with the date you got it and when you added it.</p><button class="btn primary" data-act="logGas">Log a fill up</button>');
+    const gaps = []; for (let i = 0; i < f.length - 1; i++) gaps.push(C.daysBetween(f[i + 1].date, f[i].date));
+    const row = (a, b) => `<div class="row item"><span>${a}</span><b>${b}</b></div>`, mon = f.filter((e) => C.monthKey(e.date) === mk);
+    h += card('Last fill up', `<p class="big">${C.longDate(f[0].date)}</p><p class="muted">${agoText(f[0].date)}, ${fm(f[0].amount)}</p><p class="muted small">${esc(addedText(f[0]))}</p><button class="mt btn primary" data-act="logGas">Log a fill up</button>`);
+    h += card('Numbers', row('Fill ups logged', f.length) + row('This month', mon.length + ' for ' + fm(sum(mon, (e) => e.amount))) + row('Average cost', fm(sum(f, (e) => e.amount) / f.length)) + (gaps.length ? row('Average time between', (Math.round(sum(gaps) / gaps.length * 10) / 10) + ' days') : ''));
+    h += card('Every fill up', f.slice(0, 150).map((e, i) => `<div class="ptr item" data-act="editExp" data-id="${e.id}"><div class="row"><span class="t">${C.parse(e.date).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}${e.date.slice(0, 4) !== t.slice(0, 4) ? ', ' + e.date.slice(0, 4) : ''}</span><b>${fm(e.amount)}</b></div><div class="muted small">${i < gaps.length ? (gaps[i] === 0 ? 'Same day as the one before' : plural(gaps[i], 'day') + ' after the one before') : 'The first one logged'}${e.note ? ', ' + esc(e.note) : ''}</div><div class="muted small">${esc(addedText(e))}</div></div>`).join('') + (f.length > 150 ? '<p class="muted small mt8">Showing the newest 150.</p>' : '') + '<p class="muted small mt8">Tap one to fix it or change the date.</p>');
+    return h;
+  }
   function gasCard() {
     const gas = S.cats.find((c) => c.id === 'gas'); if (!gas) return '';
     const t = C.today(), mk = C.monthKey(t), lim = budgetOf().amounts.gas || 0;
     let fills = S.expenses.filter((e) => counted(e) && e.cat === 'gas' && C.monthKey(e.date) === mk).sort((a, c) => (a.date < c.date ? 1 : -1));
-    if (!lim && !fills.length) return '';
+    if (!lim && !fills.length && !gasFills().length) return '';
     const sp = C.round2(sum(fills, (e) => e.amount)); fills = fills.filter((e) => e.amount > 0); const day = +t.slice(8), days = dim(mk), pace = C.round2(sp / day * days);
     const pct = lim ? sp / lim : 0, cls = C.status(pct);
     let inner = `<p class="big ${sp > lim && lim ? 'r' : ''}">${fm(sp)} <span class="muted med">of ${fm(lim)}</span></p>${lim ? bar(pct, cls) : ''}`;
     if (fills.length) {
-      inner += `<p class="muted">${fills.length} fill up${fills.length === 1 ? '' : 's'}, about ${fm(sp / fills.length)} each. Last one ${C.shortDate(fills[0].date)}.</p>`;
+      inner += `<p class="muted">${fills.length} fill up${fills.length === 1 ? '' : 's'}, about ${fm(sp / fills.length)} each. Last one ${C.shortDate(fills[0].date)}, ${agoText(fills[0].date)}.</p>`;
       if (lim) inner += sp > lim ? `<p class="r">${fm(sp - lim)} over your gas budget.</p>` : day >= 7 ? `<p class="${pace > lim ? 'y' : 'g'}">On pace for ${fm(pace)} this month${pace > lim ? ', ' + fm(pace - lim) + ' over' : ', so about ' + fm(lim - pace) + ' goes to savings'}.</p>` : `<p class="muted">${fm(lim - sp)} left for gas this month.</p>`;
-    } else inner += '<p class="muted">No fill ups logged this month.</p>';
+    } else { const lf = gasFills()[0]; inner += '<p class="muted">No fill ups logged this month.' + (lf ? ` Last one was ${gasDate(lf.date)}, ${agoText(lf.date)}.` : '') + '</p>'; }
     const prev = [1, 2, 3].map((n) => { const k = C.shiftMonthKey(mk, -n); return { k, v: monthSpend(k).gas || 0 }; }).filter((x) => x.v > 0);
     if (prev.length) inner += '<p class="label mt">Past months</p>' + prev.map((x) => `<div class="row item"><span>${C.monthName(x.k)}</span><b class="${lim && x.v > lim ? 'r' : ''}">${fm(x.v)}${lim ? ` <span class="small ${x.v > lim ? 'r' : 'g'}">${x.v > lim ? fm(x.v - lim) + ' over' : fm(lim - x.v) + ' saved'}</span>` : ''}</b></div>`).join('');
     if (lim) inner += '<p class="muted small mt8">Gas money you do not use goes to your savings at the end of the month.</p>';
-    return card('Gas this month', inner + '<button class="mt btn primary" data-act="logGas">Log a fill up</button>');
+    return card('Gas this month', inner + '<div class="mt btns"><button class="btn primary" data-act="logGas">Log a fill up</button><button class="btn" data-act="openMore" data-v="gas">Every fill up</button></div>');
   }
   // Past full weeks of spending money, newest first.
   function pastWeeks(n) {
@@ -936,6 +960,7 @@
     ['Change your numbers', 'Your income, weekly money, and bills are all in More, Budget and income. Plan check at the top shows if the plan works. A new weekly amount starts this week, and past weeks keep what they had.', [['Budget and income', 'openMore', { v: 'budgetEdit' }]]],
     ['Updates', 'The app looks for a new version by itself whenever you open it. When one is ready, it asks if you want to update. Tap Update, or Not now to wait. Your data is not touched. You can also check by hand in Settings.', [['Open Settings', 'settings', {}]]],
     ['Customize Home', 'Tap Customize this screen at the bottom of Home, or open it from More or Settings. Use the check box to show or hide a card, and Up and Down to move it. Put it back to the default order any time. It is saved in your backup.', [['Customize Home', 'openMore', { v: 'homeEdit' }]]],
+    ['Gas fill ups', 'The Gas card on Home shows your last fill up and how many days ago it was. Tap Every fill up to see each one with the date you got gas, how long after the one before, and when you added the entry. Tap any of them to fix it. Entries from before this update do not have an added time.', [['Every fill up', 'openMore', { v: 'gas' }]]],
     ['Look and feel', 'In Settings you can pick a theme, a font, and the text size. They only change this phone, never your data.', [['Open Settings', 'settings', {}]]],
     ['Extras', 'Settings has an Extras card with optional tools you can switch on. Oil top offs reminds you to check the oil on a schedule you choose, logs each time you add some, and graphs how fast your car uses it. It works for any car, in quarts or liters, miles or kilometers. It shows up in More once it is on, and it is included in your backup.', [['Open Settings', 'settings', {}]]],
     ['Back up', 'Your data only lives on this phone. Back up every week and save the file somewhere safe, like iCloud Drive or Google Drive. On a new phone, set the app up, then go to Settings and tap Restore backup.', [['Back up now', 'exportBackup', {}]]],
@@ -969,12 +994,13 @@
     if (v === 'budgetEdit') return BudgetEditView();
     if (v === 'rules') return RulesView();
     if (v === 'security') return SecurityView();
+    if (v === 'gas') return GasView();
     if (v === 'homeEdit') return HomeEditView();
     if (v === 'bank') return BankView();
     if (v === 'log') return LogView();
     if (v === 'guide') return GuideView();
     if (v === 'oil' && extraOn('oil')) return OilView();
-    const rows = [['guide', 'How to use this app'], ['log', "What's new"], ['bills', 'Recurring bills'], ['household', mahi() ? "Dad's household bills" : 'Household bills'], ['cards', 'Cards and balances'], ['import', 'Import transactions'], ['afford', 'Can I afford this?'], ['recap', 'Weekly and monthly reports'], ['budgetEdit', 'Budget and income'], ['homeEdit', 'Customize Home screen'], ['rules', 'Category rules'], ['security', 'Settings: theme, text size, PIN, backup'], ['bank', 'Automatic bank connection']];
+    const rows = [['guide', 'How to use this app'], ['log', "What's new"], ['bills', 'Recurring bills'], ['household', mahi() ? "Dad's household bills" : 'Household bills'], ['cards', 'Cards and balances'], ['gas', 'Gas fill ups'], ['import', 'Import transactions'], ['afford', 'Can I afford this?'], ['recap', 'Weekly and monthly reports'], ['budgetEdit', 'Budget and income'], ['homeEdit', 'Customize Home screen'], ['rules', 'Category rules'], ['security', 'Settings: theme, text size, PIN, backup'], ['bank', 'Automatic bank connection']];
     if (extraOn('oil')) rows.splice(rows.length - 2, 0, ['oil', 'Oil top offs']);
     return `<div class="head"><h1 class="title">More</h1></div><div class="sub">Tools and settings</div>` + card('', `<div class="menu">${rows.map((r) => `<button class="mrow" data-act="openMore" data-v="${r[0]}"><span>${r[1]}${r[0] === 'log' && logUnread() ? '<span class="pill b">New</span>' : ''}</span><span class="chev">&rsaquo;</span></button>`).join('')}</div>`) + card('', '<button class="btn" data-act="paycheck">I got paid: plan this paycheck</button><button class="mt btn" data-act="quickSetup">Run setup again</button>');
   }
@@ -1529,7 +1555,7 @@
     const e = id ? S.expenses.find((x) => x.id === id) : null;
     const cat = e ? e.cat : preCat || (isFlex(ui.lastCat) ? ui.lastCat : 'food'), acct = e ? e.account : S.lastAccount;
     ui.rcpt = null; ui.rcptDel = false; ui.rcptFor = e ? e.id : null;
-    openSheet(`<h2>${e ? (e.amount < 0 ? 'Edit refund' : 'Edit expense') : 'Add expense'}</h2><form data-form="expense"><input type="hidden" name="id" value="${id || ''}">
+    openSheet(`<h2>${e ? (e.amount < 0 ? 'Edit refund' : 'Edit expense') : 'Add expense'}</h2>${e ? `<p class="muted small">${esc(addedText(e))}</p>` : ''}<form data-form="expense"><input type="hidden" name="id" value="${id || ''}">
       <input class="amount" name="amount" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off" value="${e ? Math.abs(e.amount).toFixed(2) : ''}" required>
       <label class="f">Spending money</label><div class="chips">${S.cats.filter((c) => c.kind === 'flex').map((c) => `<input type="radio" id="c_${c.id}" name="cat" value="${c.id}" ${c.id === cat ? 'checked' : ''}><label for="c_${c.id}">${esc(c.name)}</label>`).join('')}</div>
       <label class="f">Bills and gas</label><div class="chips">${S.cats.filter((c) => c.kind !== 'flex').map((c) => `<input type="radio" id="c_${c.id}" name="cat" value="${c.id}" ${c.id === cat ? 'checked' : ''}><label for="c_${c.id}">${esc(c.name)}</label>`).join('')}</div>
@@ -1610,7 +1636,7 @@
       const pend = !refund && !!fd.get('pending');
       const rec = { amount: refund ? -amount : amount, refundPending: pend, pendSince: pend ? (old && old.refundPending && old.pendSince) || C.today() : undefined, fromFund: cat === 'insurance' && (refund ? !!(old && old.fromFund) : !!fd.get('fromFund')), cat, note: (fd.get('note') || '').trim(), account: fd.get('account'), date: fd.get('date') || C.today(), paidFromSavings: !fd.get('trip') && !!fd.get('oneTime'), fromTrip: !!fd.get('trip'), household: !!fd.get('household'), forOther: forOther ? person : '', takeout: !refund && cat === 'food' && !fd.get('household') };
       let exp = old, msg = refund ? 'Refund saved' : 'Saved';
-      if (exp) { revertBal(exp); if (exp.billCatWas && cat !== exp.cat) delete exp.billCatWas; Object.assign(exp, rec); } else { exp = Object.assign({ id: uid(), source: 'manual' }, rec); S.expenses.push(exp); }
+      if (exp) { revertBal(exp); if (exp.billCatWas && cat !== exp.cat) delete exp.billCatWas; Object.assign(exp, rec); } else { exp = Object.assign({ id: uid(), source: 'manual', addedAt: new Date().toISOString() }, rec); S.expenses.push(exp); }
       applyBal(exp);
       if (ui.rcpt) { const id2 = exp.id, data = ui.rcpt; exp.receipt = true; V.putFile(id2, data).catch(() => toast('Could not save the photo')); }
       else if (ui.rcptDel && exp.receipt) { exp.receipt = false; V.delFile(exp.id); }
@@ -2073,7 +2099,7 @@
         if (!x.on || !(x.amount > 0)) return;
         const hh = x.cat === '__hh', fund = x.cat === '__insfund';
         const cat = hh ? 'other' : x.cat === '__insfund' ? 'insurance' : x.cat;
-        const e = { id: uid(), amount: x.refund ? -C.round2(x.amount) : C.round2(x.amount), cat, note: x.desc, account: acct, date: x.date, paidFromSavings: false, household: hh, fromFund: fund, forOther: '', takeout: !x.refund && cat === 'food', source: im.kind };
+        const e = { id: uid(), amount: x.refund ? -C.round2(x.amount) : C.round2(x.amount), cat, note: x.desc, account: acct, date: x.date, paidFromSavings: false, household: hh, fromFund: fund, forOther: '', takeout: !x.refund && cat === 'food', source: im.kind, addedAt: new Date().toISOString() };
         // A refund that matches a return you are waiting on goes back where that purchase came from.
         const w = x.refund ? S.expenses.find((p) => p.refundPending && C.cents(p.amount) === C.cents(-e.amount)) : null;
         if (w) { Object.assign(e, refundFlags(w), { cat: w.cat, takeout: false }); w.refundPending = false; delete w.pendSince; iouRefund(w, -e.amount); }
