@@ -365,15 +365,20 @@
     const ymd = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
     return 'Added ' + (ymd === C.today() ? 'today' : gasDate(ymd)) + ' at ' + d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) + '.';
   }
+  // Every gas purchase, including ones that do not count toward your own totals.
+  const gasAll = () => S.expenses.filter((e) => e.cat === 'gas' && e.amount > 0).sort((a, c) => (a.date < c.date ? 1 : a.date > c.date ? -1 : (c.addedAt || '') < (a.addedAt || '') ? -1 : 1));
+  const gasWhy = (e) => (e.forOther ? 'Bought for ' + esc(e.forOther) : e.household ? 'Household' : e.paidFromSavings ? 'Paid from savings' : e.fromTrip ? 'Trip spending' : e.fromFund ? 'Insurance fund' : '');
   function GasView() {
-    const f = gasFills(), t = C.today(), mk = C.monthKey(t);
+    const f = gasFills(), all = gasAll(), t = C.today(), mk = C.monthKey(t);
     let h = back() + '<h1 class="title">Gas fill ups</h1><div class="sub">Every time you got gas, newest first</div>';
-    if (!f.length) return h + card('No fill ups yet', '<p class="muted">Log a purchase under Gas and it shows up here with the date you got it and when you added it.</p><button class="btn primary" data-act="logGas">Log a fill up</button>');
+    if (!f.length && !all.length) return h + card('No fill ups yet', '<p class="muted">Log a purchase under Gas and it shows up here with the date you got it and when you added it.</p><button class="btn primary" data-act="logGas">Log a fill up</button>');
     const gaps = []; for (let i = 0; i < f.length - 1; i++) gaps.push(C.daysBetween(f[i + 1].date, f[i].date));
     const row = (a, b) => `<div class="row item"><span>${a}</span><b>${b}</b></div>`, mon = f.filter((e) => C.monthKey(e.date) === mk);
-    h += card('Last fill up', `<p class="big">${C.longDate(f[0].date)}</p><p class="muted">${agoText(f[0].date)}, ${fm(f[0].amount)}</p><p class="muted small">${esc(addedText(f[0]))}</p><button class="mt btn primary" data-act="logGas">Log a fill up</button>`);
-    h += card('Numbers', row('Fill ups logged', f.length) + row('This month', mon.length + ' for ' + fm(sum(mon, (e) => e.amount))) + row('Average cost', fm(sum(f, (e) => e.amount) / f.length)) + (gaps.length ? row('Average time between', (Math.round(sum(gaps) / gaps.length * 10) / 10) + ' days') : ''));
-    h += card('Every fill up', f.slice(0, 150).map((e, i) => `<div class="ptr item" data-act="editExp" data-id="${e.id}"><div class="row"><span class="t">${C.parse(e.date).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}${e.date.slice(0, 4) !== t.slice(0, 4) ? ', ' + e.date.slice(0, 4) : ''}</span><b>${fm(e.amount)}</b></div><div class="muted small">${i < gaps.length ? (gaps[i] === 0 ? 'Same day as the one before' : plural(gaps[i], 'day') + ' after the one before') : 'The first one logged'}${e.note ? ', ' + esc(e.note) : ''}</div><div class="muted small">${esc(addedText(e))}</div></div>`).join('') + (f.length > 150 ? '<p class="muted small mt8">Showing the newest 150.</p>' : '') + '<p class="muted small mt8">Tap one to fix it or change the date.</p>');
+    if (f.length) h += card('Last fill up', `<p class="big">${C.longDate(f[0].date)}</p><p class="muted">${agoText(f[0].date)}, ${fm(f[0].amount)}</p><p class="muted small">${esc(addedText(f[0]))}</p><button class="mt btn primary" data-act="logGas">Log a fill up</button>`);
+    if (f.length) h += card('Numbers', row('Fill ups logged', f.length) + row('This month', mon.length + ' for ' + fm(sum(mon, (e) => e.amount))) + row('Average cost', fm(sum(f, (e) => e.amount) / f.length)) + (gaps.length ? row('Average time between', (Math.round(sum(gaps) / gaps.length * 10) / 10) + ' days') : ''));
+    const idx = {}; f.forEach((e, i) => { idx[e.id] = i; });
+    h += card('Every fill up, ' + all.length + ' in all', all.map((e) => { const i = idx[e.id], why = gasWhy(e);
+      return `<div class="ptr item" data-act="editExp" data-id="${e.id}"><div class="row"><span class="t">${C.parse(e.date).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}${e.date.slice(0, 4) !== t.slice(0, 4) ? ', ' + e.date.slice(0, 4) : ''}${why ? '<span class="pill y">' + why + '</span>' : ''}</span><b>${fm(e.amount)}</b></div><div class="muted small">${i === undefined ? 'Not counted in the numbers above' : i < gaps.length ? (gaps[i] === 0 ? 'Same day as the one before' : plural(gaps[i], 'day') + ' after the one before') : 'The first one logged'}${e.note ? ', ' + esc(e.note) : ''}</div><div class="muted small">${esc(addedText(e))}</div></div>`; }).join('') + '<p class="muted small mt8">Tap one to fix it or change the date.</p>');
     return h;
   }
   function gasCard() {

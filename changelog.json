@@ -15,6 +15,10 @@
       {
         "type": "new",
         "text": "Every new entry now remembers the day and time you added it. You will see it in the fill up list and when you open any entry to edit it. Older entries just say they were added before this was tracked."
+      },
+      {
+        "type": "change",
+        "text": "The Every fill up list now shows every gas purchase, even ones you bought for someone else or paid another way. Those are tagged, and they are left out of your averages."
       }
     ]
   },
