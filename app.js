@@ -13,6 +13,8 @@
   const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
   const fm = (n) => C.money(n);
   const mahi = () => !S || S.persona !== 'blank';
+  // Hash of Mahi's setup password (salted with money-app|). Only a deterrent: it keeps people from loading his preset budget by accident.
+  const MAHI_PASS = 'dbdf7247f631e3890c6fe62433b28eae3c0cc67852c92bf87f176ebada2aaf33';
   const catOpts = (sel) => S.cats.map((c) => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${esc(c.name)}</option>`).join('') + `<option value="__hh" ${sel === '__hh' ? 'selected' : ''}>Household (ignored)</option><option value="__insfund" ${sel === '__insfund' ? 'selected' : ''}>Insurance bill, paid from the fund</option>`;
   const pad = (n) => String(n).padStart(2, '0');
   const sum = (arr, f) => arr.reduce((a, x) => a + (f ? f(x) : x), 0);
@@ -1892,8 +1894,14 @@
       S.transfers = S.transfers || []; S.transfers.push({ id: uid(), date: fd.get('date') || C.today(), from: src ? src.id : '', to: c.id, amount: amt });
       save(); closeSheet(); render(); toast('Payment logged');
     },
+    async mahiPass(fd) {
+      const h = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('money-app|' + String(fd.get('p') || '').trim())))).map((b) => b.toString(16).padStart(2, '0')).join('');
+      if (h !== MAHI_PASS) { const err = $('#lockerr'); if (err) err.textContent = 'Wrong password'; const pp = $('input[name=p]'); if (pp) { pp.value = ''; pp.focus(); } return; }
+      ui.mahiOk = true; welcome();
+    },
     async setup(fd) {
       const blank = fd.get('persona') === 'blank';
+      if (!blank && !ui.mahiOk) { ui.wpick = 'mahi'; welcome(); return; }
       if (fd.get('nolock')) {
         $('#lockbtn').disabled = true;
         S = blank ? blankState() : defaultState();
@@ -2417,10 +2425,16 @@
       $('#app').innerHTML = `<div class="lock"><h1>Welcome</h1><p class="muted">A simple way to track your money. Everything stays on this phone. Nothing is sent anywhere.</p><p class="label mt">Who is using this app?</p><div class="col"><button class="btn primary" data-act="wPick" data-v="mahi">I'm Mahi</button><button class="btn" data-act="wPick" data-v="blank">I'm someone else</button></div><p class="muted small mt12">I'm Mahi loads Mahi's budget. Someone else starts blank, and a short setup asks for your own numbers.</p></div>`;
       return;
     }
+    // I'm Mahi asks for Mahi's password first, so someone with the link cannot just load his budget.
+    if (ui.wpick === 'mahi' && !ui.mahiOk) {
+      $('#app').innerHTML = `<div class="lock"><h1>Mahi's password</h1><p class="muted">Enter Mahi's password to load his budget.</p><form data-form="mahiPass"><input type="password" name="p" inputmode="numeric" autocomplete="off" placeholder="Password" required><div class="err" id="lockerr"></div><button class="btn primary" type="submit">Continue</button></form><button class="mt12 btn" data-act="wPick" data-v="">Back</button><p class="muted small mt12">Not Mahi? Go back and tap I'm someone else to start with your own numbers.</p></div>`;
+      const pp = $('input[name=p]'); if (pp) setTimeout(() => pp.focus(), 50);
+      return;
+    }
     $('#app').innerHTML = `<div class="lock"><h1>Create a PIN</h1><p class="muted">Choose a 6 digit PIN. It locks the app and encrypts your data. If you forget it, the data cannot be recovered, so keep a backup.</p><form data-form="setup"><input type="hidden" name="persona" value="${ui.wpick === 'blank' ? 'blank' : 'mahi'}"><input type="password" name="p" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="new-password" placeholder="PIN" required><input type="password" name="p2" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="new-password" placeholder="Repeat PIN" class="mt" required><div class="err" id="lockerr"></div><button class="btn primary" id="lockbtn" type="submit">Create</button><button class="mt btn" name="nolock" value="1" type="submit" formnovalidate>Skip, no PIN</button></form><button class="mt12 btn" data-act="wPick" data-v="">Back</button></div>`;
     const p = $('input[name=p]'); if (p) setTimeout(() => p.focus(), 50);
   }
-  actions.wPick = (d) => { ui.wpick = d.v || null; welcome(); };
+  actions.wPick = (d) => { ui.wpick = d.v || null; if (!ui.wpick) ui.mahiOk = false; welcome(); };
   actions.faceUnlock = async () => {
     try { const st = await V.unlockFace(); S = Object.assign(defaultState(), st || {}); startSession(); }
     catch (e) { const err = $('#lockerr'); if (err) err.textContent = bioCap + ' did not work. Use your passcode.'; }
