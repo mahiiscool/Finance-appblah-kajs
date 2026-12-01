@@ -1,5 +1,37 @@
 [
   {
+    "v": 48,
+    "date": "2026-12-01",
+    "title": "Autopay bills and what you really saved",
+    "items": [
+      {
+        "type": "new",
+        "text": "Autopay bills. Tick Autopay on a bill in Recurring bills (or in setup) and the app checks it off for you every month, on its due day or on the 1st. It counts as spent without you logging it, and a matching bank charge is never counted twice."
+      },
+      {
+        "type": "change",
+        "text": "Month result now shows the math: paychecks you logged, minus bills, minus everything you logged, equals what you saved. Spending less than the budget on gas or anything else counts as saved."
+      },
+      {
+        "type": "new",
+        "text": "Month result also shows a typical month (your usual income minus your whole budget) and tells you how this month compares."
+      },
+      {
+        "type": "change",
+        "text": "Close out on the 1st now uses what the month really cost instead of the plan, and warns you about any bill that was never checked off."
+      },
+      {
+        "type": "new",
+        "text": "Help has two new pages: Autopay bills, and How your month adds up."
+      },
+      {
+        "type": "change",
+        "who": "mahi",
+        "text": "Car insurance, flex pay, phone, gym, Mom payback, and your subscriptions are now autopay, starting this month. Amazon Prime ($14.99) is added to your subscriptions."
+      }
+    ]
+  },
+  {
     "v": 47,
     "date": "2026-12-01",
     "title": "Keeping your numbers right",
