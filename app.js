@@ -105,7 +105,7 @@
   }
 
   // Switching to a blank budget keeps everything you logged. Only the budget, bills, preloaded rules, and goal targets start over.
-  const KEEP = ['expenses', 'ious', 'accounts', 'paychecks', 'transfers', 'covers', 'pulled', 'incomeFix', 'leftover', 'lastBackup', 'lastImport', 'csvMap', 'setupDone', 'paySource', 'lastAccount', 'dismissed', 'tourDone', 'logSeen', 'autoBal', 'balSince', 'balCheck', 'poolSpend', 'spendTypes', 'overCarryInit', 'overCarry', 'overSince', 'rollover', 'rollSince', 'overSettle', 'shortFromSav', 'extras', 'oil', 'homeLayout', 'wish', 'yearly', 'trips'];
+  const KEEP = ['expenses', 'ious', 'accounts', 'paychecks', 'transfers', 'covers', 'pulled', 'incomeFix', 'leftover', 'lastBackup', 'lastImport', 'csvMap', 'setupDone', 'paySource', 'lastAccount', 'dismissed', 'tourDone', 'logSeen', 'autoBal', 'balSince', 'balCheck', 'poolSpend', 'spendTypes', 'overCarryInit', 'overCarry', 'overSince', 'rollover', 'rollSince', 'overSettle', 'shortFromSav', 'extras', 'oil', 'homeLayout', 'balLog', 'wish', 'yearly', 'trips'];
   function blankKeep(old) {
     const s = blankState(), pre = defaultState().rules.map((r) => r.match + '|' + r.cat);
     KEEP.forEach((k) => { if (old[k] !== undefined) s[k] = old[k]; });
@@ -596,6 +596,7 @@
     oilTodo(add);
     yearlyTodo(add);
     wishTodo(add);
+    checkTodo(add);
     // subscriptions to look over
     const sd = subsDue();
     if (sd.length) add('subs' + mk, `${sd.length} subscription${sd.length === 1 ? '' : 's'} to look over: ${esc(sd.slice(0, 3).map((x) => x.name).join(', '))}${sd.length > 3 ? ' and more' : ''}. Still using ${sd.length === 1 ? 'it' : 'them'}?`, 'openMore', 'Review', { v: 'bills' });
@@ -641,7 +642,7 @@
     // bank import, once you have used it
     if (S.lastImport && C.daysBetween(S.lastImport, t) >= 7) add('imp' + S.lastImport, `Last bank import was ${C.daysBetween(S.lastImport, t)} days ago. Import to catch refunds and anything you missed.`, 'openMore', 'Import', { v: 'import' });
     // month end balance check
-    if (day >= 25 && S.balCheck !== mk && S.accounts.length) add('bal' + mk, 'End of the month: compare your card and bank balances with your bank app.', 'balDone', 'Done');
+    if (day >= 25 && S.balCheck !== mk && S.accounts.length) add('bal' + mk, 'End of the month: check that your card and bank balances match your bank app. It takes a minute.', 'openMore', 'Check balances', { v: 'reconcile' });
     return out;
   }
   function todoCard() {
@@ -995,8 +996,9 @@
     ['Going over', 'If you spend more than your weekly money, next week starts with that much less. If a week goes really bad, use Cover with savings on Home instead. You can turn this off in Budget and income, under Rollover.', []],
     ['The 1st of the month', 'On the 1st, Home looks at last month: what you made versus what the month needed. If you came up short, it tells you exactly how much to pull from savings. Tap I pulled it and your balances update.', [['See this month', 'bview', { v: 'month', go: 1 }]]],
     ['Refunds and returns', 'Returned something? Open that purchase and tick I returned this, waiting on the refund. Home reminds you until it comes back. When it does, tap It came and the money goes back where the purchase came from: your week, the trip fund, or what a friend owes you.', []],
+    ['Paid from', 'Every purchase comes out of one place. Open More options when you log it and pick Paid from: My budget is the normal way. Savings is for a one time thing. Trip spending comes out of the trip fund. Household is ignored. Only one can be picked, so a purchase is never taken out of two places.', []],
     ['Paying for someone else', 'When you pay for a friend, open More options and tick Bought for someone else. It does not count against you, and it shows up in IOUs. If they never pay you back, tap Forgive.', [['Open IOUs', 'tab', { t: 'ious' }]]],
-    ['Savings goals', 'The Goals tab has your savings goals, like a trip fund. On a trip, tick Trip spending on purchases so they come out of the trip fund, not your weekly money.', [['Open Goals', 'tab', { t: 'goals' }]]],
+    ['Savings goals', 'The Goals tab has your savings goals, like a trip fund. On a trip, set Paid from to Trip spending in More options, or turn on Trip mode, so purchases come out of the trip fund, not your weekly money.', [['Open Goals', 'tab', { t: 'goals' }]]],
     ['Your bank statement', 'You can import transactions from your bank as a CSV file, or a screenshot. The app sorts them, skips duplicates, and lists money coming in unchecked so you only tick real refunds.', [['Import', 'openMore', { v: 'import' }]]],
     ['Change your numbers', 'Your income, weekly money, and bills are all in More, Budget and income. Plan check at the top shows if the plan works. A new weekly amount starts this week, and past weeks keep what they had.', [['Budget and income', 'openMore', { v: 'budgetEdit' }]]],
     ['Updates', 'The app looks for a new version by itself whenever you open it. When one is ready, it asks if you want to update. Tap Update, or Not now to wait. Your data is not touched. You can also check by hand in Settings.', [['Open Settings', 'settings', {}]]],
@@ -1008,11 +1010,13 @@
     ['Spending trends', 'Spending trends in More shows each month as a bar, for all spending or one category, over 6 or 12 months. Below that, every category is marked Up, Down, or Steady, comparing your last 3 months with the 3 before. It needs a few months of logging to say much.', [['Spending trends', 'openMore', { v: 'trends' }]]],
     ['Wishlist', 'Want to buy something? Add it to the Wishlist in More with its price and how long to wait. When the wait is over, the To do card asks if you still want it. Still want it shows if it fits this week or how long it takes to save for it. Skip it adds the price to money you did not spend. I bought it logs the purchase for you.', [['Wishlist', 'openMore', { v: 'wish' }]]],
     ['Yearly costs', 'For bills that come once a year, like registration or a yearly membership, open Yearly costs in More. Add the amount and due date, and the app tells you how much to set aside each month. Move that to savings and tap I set it aside. When you pay it, tap I paid it. It comes out of what you set aside, not your weekly money, and it moves to next year by itself.', [['Yearly costs', 'openMore', { v: 'yearly' }]]],
-    ['Trip mode', 'Before a trip, open Trip mode in More, or from the trip fund on Goals, and set the dates and a budget. During the trip, Home shows what you can spend today, and new purchases count as trip spending from your trip fund, not your weekly money. Untick it in More options for anything that is not part of the trip. After the trip, Home shows a recap.', [['Trip mode', 'openMore', { v: 'trip' }]]],
+    ['Trip mode', 'Before a trip, open Trip mode in More, or from the trip fund on Goals, and set the dates and a budget. During the trip, Home shows what you can spend today, and new purchases count as trip spending from your trip fund, not your weekly money. For anything that is not part of the trip, open More options and set Paid from to My budget. After the trip, Home shows a recap.', [['Trip mode', 'openMore', { v: 'trip' }]]],
     ['Security: where your data lives', 'Everything you enter stays on this phone, inside this app. There is no account, no server, and no tracking, so nobody else can see your money, not even the person who made the app. The app never asks for bank logins, full card numbers, or account numbers. Cards only use a nickname and the last 4 digits.', [['Open Settings', 'settings', {}]]],
     ['Security: the lock and encryption', 'Your data is saved encrypted, which means it is scrambled and unreadable without the key. With a PIN, the key is made from your PIN, so the data cannot be opened without it. The app locks after 5 minutes in the background, and wrong guesses slow down. Face ID can unlock it instead of typing the PIN. If you skip the PIN, the data is still encrypted, but the key sits on the phone, so anyone holding your unlocked phone can open the app. Receipt photos are encrypted the same way.', [['Set or change the PIN', 'settings', {}]]],
     ['Security: backups and what can go wrong', 'A backup file is encrypted too. To restore it you need the PIN it was made with. A backup made with no PIN can be opened by anyone who has the file, so keep it somewhere private. If you forget your PIN, nobody can get the data back, so back up every week. Deleting the app or clearing Safari website data also erases it, and the backup is the only way back.', [['Back up now', 'exportBackup', {}]]],
     ['Security: when the app uses the internet', 'Only to get app updates and the What\'s new list. Reading a bank screenshot downloads a text reading tool the first time, but the picture itself is read on your phone and never sent anywhere. Your theme, font, and text size are saved on the phone without encryption, since they are not about your money.', []],
+    ['Check my numbers', 'Settings and More have Check my numbers. It looks through everything for mistakes: a purchase taken out of two places, a paycheck or bill logged twice, an IOU paid back more than it was for, a fund below zero, or a purchase with a broken amount or date. Red means almost surely wrong. Yellow might be fine, so tap It is fine to hide it. If it finds something, the To do card on Home tells you.', [['Check my numbers', 'openMore', { v: 'check' }]]],
+    ['Balance check', 'Once a month, open Balance check in More. Type what your bank app and card apps say right now. The app shows if it matches, and if not, lists the last two weeks on that account so you can find what is missing. Save uses the bank\'s numbers from then on.', [['Balance check', 'openMore', { v: 'reconcile' }]]],
     ['Back up', 'Your data only lives on this phone. Back up every week and save the file somewhere safe, like iCloud Drive or Google Drive. On a new phone, set the app up, then go to Settings and tap Restore backup.', [['Back up now', 'exportBackup', {}]]],
     ['Can I afford this?', 'Type a price and it shows how it would hit this week and this month before you buy. It is in More, and at the bottom of Home.', [['Try it', 'openMore', { v: 'afford' }]]]
   ];
@@ -1051,10 +1055,12 @@
     if (v === 'guide') return GuideView();
     if (v === 'oil' && extraOn('oil')) return OilView();
     if (v === 'trends') return TrendsView();
+    if (v === 'check') return CheckView();
+    if (v === 'reconcile') return ReconcileView();
     if (v === 'wish') return WishView();
     if (v === 'yearly') return YearlyView();
     if (v === 'trip') return TripView();
-    const rows = [['guide', 'How to use this app'], ['log', "What's new"], ['bills', 'Recurring bills'], ['yearly', 'Yearly costs'], ['household', mahi() ? "Dad's household bills" : 'Household bills'], ['cards', 'Cards and balances'], ['gas', 'Gas fill ups'], ['trip', 'Trip mode'], ['wish', 'Wishlist'], ['import', 'Import transactions'], ['afford', 'Can I afford this?'], ['search', 'Search spending'], ['recap', 'Weekly and monthly reports'], ['trends', 'Spending trends'], ['budgetEdit', 'Budget and income'], ['homeEdit', 'Customize Home screen'], ['rules', 'Category rules'], ['security', 'Settings: theme, text size, PIN, backup'], ['bank', 'Automatic bank connection']];
+    const rows = [['guide', 'How to use this app'], ['log', "What's new"], ['bills', 'Recurring bills'], ['yearly', 'Yearly costs'], ['household', mahi() ? "Dad's household bills" : 'Household bills'], ['cards', 'Cards and balances'], ['gas', 'Gas fill ups'], ['trip', 'Trip mode'], ['wish', 'Wishlist'], ['import', 'Import transactions'], ['afford', 'Can I afford this?'], ['check', 'Check my numbers'], ['reconcile', 'Balance check'], ['search', 'Search spending'], ['recap', 'Weekly and monthly reports'], ['trends', 'Spending trends'], ['budgetEdit', 'Budget and income'], ['homeEdit', 'Customize Home screen'], ['rules', 'Category rules'], ['security', 'Settings: theme, text size, PIN, backup'], ['bank', 'Automatic bank connection']];
     if (extraOn('oil')) rows.splice(rows.length - 2, 0, ['oil', 'Oil top offs']);
     return `<div class="head"><h1 class="title">More</h1></div><div class="sub">Tools and settings</div>` + card('', `<div class="menu">${rows.map((r) => `<button class="mrow" data-act="openMore" data-v="${r[0]}"><span>${r[1]}${r[0] === 'log' && logUnread() ? '<span class="pill b">New</span>' : ''}</span><span class="chev">&rsaquo;</span></button>`).join('')}</div>`) + card('', '<button class="btn" data-act="paycheck">I got paid: plan this paycheck</button><button class="mt btn" data-act="quickSetup">Run setup again</button>');
   }
@@ -1396,6 +1402,7 @@
       card('Home screen', '<p class="muted small">Pick which cards show on Home and in what order.</p><button class="btn" data-act="openMore" data-v="homeEdit">Customize Home</button>') +
       card('Font', `<div class="chips">${FONTS.map((f) => `<label class="${getFont() === f[0] ? 'on' : ''}"><button type="button" class="tbtn fb-${f[0]}" data-act="setFont" data-v="${f[0]}">${f[1]}</button></label>`).join('')}</div><p class="muted small mt8">Uses fonts already on your phone, so they can look a little different on iPhone and Android. Only changes this phone.</p>`) +
       card('Theme', `<div class="chips">${THEMES.map((t) => `<label class="${getTheme() === t[0] ? 'on' : ''}"><button type="button" class="tbtn" data-act="setTheme" data-v="${t[0]}"><span class="dot d-${t[0]}"></span>${t[1]}</button></label>`).join('')}</div>${SHUFFLE[getTheme()] ? `<p class="muted small mt8">A new look every time you open the app. Right now: ${(THEMES.find((x) => x[0] === shownTheme) || ['', 'Auto'])[1]}.</p>` : ''}`) +
+      card('Check my numbers', '<p class="muted small">Looks through your data for mistakes, like a purchase taken out twice, a paycheck logged twice, or a fund below zero, and helps you fix them.</p><div class="btns"><button class="btn" data-act="openMore" data-v="check">Check my numbers</button><button class="btn" data-act="openMore" data-v="reconcile">Balance check</button></div>') +
       card('App updates', `<p class="muted small">The app also looks for updates by itself when you open it. This pulls the newest version from GitHub. Your data is not touched.</p><button class="btn" data-act="updateApp">Check for updates</button>`) +
       card('Text size', `<input type="range" id="uiscale" class="slider" min="70" max="130" step="5" value="${Math.round(getScale() * 100)}"><div class="row muted small"><span>Smaller</span><span id="uiscaleval">${Math.round(getScale() * 100)}%</span><span>Larger</span></div><button class="btn small mt" data-act="resetScale">Reset to 100%</button>`) +
       card('Lock', V.isAuto() ? `<p class="muted">No lock is on. Anyone holding your unlocked phone can open this app.</p><div class="btns"><button class="btn primary" data-act="setPinNow">Set a PIN</button></div>` : `<p class="muted">Locks after 5 minutes in the background.</p><div class="btns"><button class="btn" data-act="lockNow">Lock now</button><button class="btn" data-act="changePass">Change PIN</button></div><button class="btn mt" data-act="removePin">Remove PIN, no lock</button><div id="facebox"></div>`) +
@@ -1607,6 +1614,15 @@
   }
   const wizForm = () => { const f = $('#sheet form[data-form=wiz]'); if (f) wizSave(ui.wiz, new FormData(f)); };
 
+  // Where the money for a purchase came from. One choice only, so a purchase can never come out of two places.
+  const srcOf = (e) => (!e ? 'budget' : e.fromYearly ? 'yearly' : e.fromFund ? 'fund' : e.fromTrip ? 'trip' : e.paidFromSavings ? 'sav' : e.household ? 'hh' : 'budget');
+  function srcOpts(e, tripOn) {
+    const cur = e ? srcOf(e) : tripOn ? 'trip' : 'budget';
+    const o = [['budget', 'My budget, the normal way'], ['sav', 'Savings, a one time thing'], ['trip', 'Trip spending, from the ' + esc(S.goals.trip.name || 'trip fund')], ['hh', 'Household charge, ignore it']];
+    if (e && (e.fromFund || (e.cat === 'insurance' && e.amount > 0))) o.push(['fund', 'The real insurance bill, from the insurance fund']);
+    if (e && e.fromYearly) o.push(['yearly', 'Yearly cost, from what you set aside']);
+    return '<div class="srcs">' + o.map((x) => `<label class="check"><input type="radio" name="src" value="${x[0]}" ${x[0] === cur ? 'checked' : ''}>${x[1]}</label>`).join('') + '</div>';
+  }
   function addSheet(id, preCat, preDate, pre) {
     const e = id ? S.expenses.find((x) => x.id === id) : null;
     pre = pre || {};
@@ -1626,12 +1642,8 @@
       <label class="f">Date</label><input type="date" name="date" value="${e ? e.date : preDate || C.today()}">
       <label class="mt check"><input type="checkbox" name="forOther" data-toggle="personbox" ${e && e.forOther ? 'checked' : ''}>Bought for someone else</label>
       <div id="personbox" ${e && e.forOther ? '' : 'hidden'}><input type="text" name="person" placeholder="Who owes you?" autocomplete="off" value="${esc(e ? e.forOther : '')}"></div>
-      <label class="check"><input type="checkbox" name="oneTime" ${e && e.paidFromSavings ? 'checked' : ''}>One time, paid from savings</label>
-      <label class="check"><input type="checkbox" name="trip" ${tripOn ? 'checked' : ''}>Trip spending, paid from the ${esc(S.goals.trip.name || 'trip fund')}</label>
-      <label class="check"><input type="checkbox" name="household" ${e && e.household ? 'checked' : ''}>Household charge, ignore it</label>
+      <label class="f">Paid from</label>${srcOpts(e, tripOn)}
       ${e && e.amount > 0 ? `<label class="check"><input type="checkbox" name="pending" ${e.refundPending ? 'checked' : ''}>I returned this, waiting on the refund</label>` : ''}
-      ${e && e.fromYearly ? `<label class="check"><input type="checkbox" name="yearly" checked>Yearly cost, paid from what you set aside</label>` : ''}
-      ${e && e.cat === 'insurance' && e.amount > 0 ? `<label class="check"><input type="checkbox" name="fromFund" ${e.fromFund ? 'checked' : ''}>The real insurance bill, paid from the insurance fund</label>` : ''}
       ${e ? `<button class="mt btn danger" type="button" data-act="delExp" data-id="${e.id}">Delete ${e.amount < 0 ? 'refund' : 'expense'}</button>` : ''}</details>
       <div class="btns sheetbar"><button class="btn" type="button" data-act="closeSheet">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>`);
     const a = $('#sheet input[name=amount]'); if (a && !e && !pre.amount) setTimeout(() => a.focus(), 50);
@@ -1694,8 +1706,10 @@
       const old = id ? S.expenses.find((x) => x.id === id) : null;
       if (old && old.iouForgive && refund) { toast('A forgiven IOU cannot be a refund'); return; }
       const pend = !refund && !!fd.get('pending');
-      const yrKeep = !!(old && old.fromYearly && fd.get('yearly'));
-      const rec = { amount: refund ? -amount : amount, refundPending: pend, pendSince: pend ? (old && old.refundPending && old.pendSince) || C.today() : undefined, fromFund: cat === 'insurance' && (refund ? !!(old && old.fromFund) : !!fd.get('fromFund')), cat, note: (fd.get('note') || '').trim(), account: fd.get('account'), date: fd.get('date') || C.today(), paidFromSavings: !yrKeep && !fd.get('trip') && !!fd.get('oneTime'), fromTrip: !yrKeep && !!fd.get('trip'), fromYearly: yrKeep ? old.fromYearly : '', household: !!fd.get('household'), forOther: forOther ? person : '', takeout: !refund && cat === 'food' && !fd.get('household') };
+      let src = fd.get('src') || 'budget';
+      if (src === 'yearly' && !(old && old.fromYearly)) src = 'budget';
+      if (src === 'fund' && cat !== 'insurance') { toast('The insurance fund is only for the Car insurance type'); return; }
+      const rec = { amount: refund ? -amount : amount, refundPending: pend, pendSince: pend ? (old && old.refundPending && old.pendSince) || C.today() : undefined, fromFund: src === 'fund', cat, note: (fd.get('note') || '').trim(), account: fd.get('account'), date: fd.get('date') || C.today(), paidFromSavings: src === 'sav', fromTrip: src === 'trip', fromYearly: src === 'yearly' ? old.fromYearly : '', household: src === 'hh', forOther: forOther ? person : '', takeout: !refund && cat === 'food' && src !== 'hh' };
       let exp = old, msg = refund ? 'Refund saved' : 'Saved';
       if (exp) { revertBal(exp); if (exp.billCatWas && cat !== exp.cat) delete exp.billCatWas; Object.assign(exp, rec); } else { exp = Object.assign({ id: uid(), source: 'manual', addedAt: new Date().toISOString() }, rec); S.expenses.push(exp); }
       applyBal(exp);
@@ -2171,7 +2185,7 @@
         // A refund that matches a return you are waiting on goes back where that purchase came from.
         const w = x.refund ? S.expenses.find((p) => p.refundPending && C.cents(p.amount) === C.cents(-e.amount)) : null;
         if (w) { Object.assign(e, refundFlags(w), { cat: w.cat, takeout: false }); w.refundPending = false; delete w.pendSince; iouRefund(w, -e.amount); }
-        else if (!x.refund && !hh && !fund) { const bl = billFor(e); if (bl) { e.billId = bl.id; if (e.cat !== bl.cat) { e.billCatWas = e.cat; e.cat = bl.cat; } e.takeout = false; linked++; } }
+        else if (!x.refund && !hh && !fund) { const bl = billFor(e); if (bl) { e.billId = bl.id; if (e.cat !== bl.cat) { e.billCatWas = e.cat; e.cat = bl.cat; } e.takeout = false; linked++; } else if (activeTrip(e.date)) e.fromTrip = true; }
         S.expenses.push(e); applyBal(e);
         n++;
       });
@@ -2242,6 +2256,7 @@
     if (f) { const fd = new FormData(f); $('#affout').innerHTML = affordHTML(C.num(fd.get('price')), fd.get('cat')); applyWidths(); }
     const pf = ev.target.closest('form[data-live=pay]');
     if (pf) { const fd = new FormData(pf); $('#payout').innerHTML = payPlanHTML(C.num(fd.get('amount')), fd.get('date') || C.today()); }
+    if (ev.target.dataset && ev.target.dataset.rc) { ui.rc = ui.rc || {}; ui.rc[ev.target.dataset.rc] = ev.target.value; const a = S.accounts.find((x) => x.id === ev.target.dataset.rc), box = $('#rcd_' + ev.target.dataset.rc); if (a && box) box.innerHTML = rcDiff(a); }
     if (ev.target.id === 'hq' || ev.target.id === 'hmin' || ev.target.id === 'hmax') { ui[ev.target.id] = ev.target.value; ui.hist = 40; $('#histlist').innerHTML = histListHTML(); }
   });
   // Redraw only when no form box on the page has focus, so tapping from one box
@@ -2272,8 +2287,12 @@
       return;
     }
     if (el.name === 'date' && el.type === 'date' && S && S.trips && S.trips.length) {
-      const f = el.closest('form[data-form=expense]'), tb = f && f.querySelector('input[name=trip]');
-      if (f && tb && !f.querySelector('input[name=id]').value) { const on = !!activeTrip(el.value || C.today()); tb.checked = on; const n = f.querySelector('.tripnote'); if (n) n.hidden = !on; }
+      const f = el.closest('form[data-form=expense]'), tb = f && f.querySelector('input[name=src][value=trip]');
+      if (f && tb && !f.querySelector('input[name=id]').value) {
+        const on = !!activeTrip(el.value || C.today());
+        if (on) tb.checked = true; else if (tb.checked) f.querySelector('input[name=src][value=budget]').checked = true;
+        const n = f.querySelector('.tripnote'); if (n) n.hidden = !on;
+      }
     }
     if (el.dataset && el.dataset.toggle) { const box = $('#' + el.dataset.toggle); if (box) box.hidden = !el.checked; return; }
     if (el.dataset && el.dataset.ri !== undefined && ui.imp && ui.imp.items) {
@@ -2332,7 +2351,7 @@
     fails = 0; hiddenAt = 0; ui.tab = 'home'; ui.more = null;
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) { /* not supported */ }
     if (S.autoBal && !S.balSince) { S.balSince = C.today(); save(); }
-    extrasInit(); homeInit(); featuresInit();
+    extrasInit(); homeInit(); featuresInit(); moneyTidy();
     applyBudgetNov2026();
     removeDadPayment();
     poolSpending();
@@ -3135,6 +3154,122 @@
     return card('New in the app', `<p class="med">${esc((!mahi() && top.titleAll) || top.title || 'Update')}</p><p class="muted">Open What's new to see what changed. Help explains how to use each part.</p><div class="btns"><button class="btn primary" data-act="openMore" data-v="log">What's new</button><button class="btn" data-act="newsHide" data-v="${logTop()}">Hide</button></div>`, 'note');
   }
   actions.newsHide = (d) => { S.dismissed['news' + d.v] = true; save(); render(); };
+
+  // ---------- money safety: whole cents, Check my numbers, balance check ----------
+  // Every stored dollar amount is kept to exact cents, so totals can never drift by a fraction of a cent.
+  // Runs every time the app opens. It only touches an amount that is not already exact, so running it again changes nothing.
+  function moneyTidy() {
+    let n = 0;
+    const fix = (o, k) => { if (!o || o[k] === undefined || o[k] === null || o[k] === '') return; const v = typeof o[k] === 'number' ? o[k] : C.num(o[k]); const r = C.round2(v); if (r !== o[k]) { o[k] = r; n++; } };
+    (S.expenses || []).forEach((e) => fix(e, 'amount'));
+    (S.paychecks || []).forEach((x) => fix(x, 'amount'));
+    (S.ious || []).forEach((i) => { fix(i, 'amount'); (i.payments || []).forEach((p) => fix(p, 'amount')); });
+    Object.values(S.goals || {}).forEach((g) => (g.contribs || []).forEach((c) => fix(c, 'amount')));
+    (S.accounts || []).forEach((a) => fix(a, 'balance'));
+    (S.bills || []).forEach((b) => fix(b, 'amount'));
+    (S.yearly || []).forEach((y) => { fix(y, 'amount'); (y.saved || []).forEach((x) => fix(x, 'amount')); });
+    (S.wish || []).forEach((w) => fix(w, 'price'));
+    (S.trips || []).forEach((t) => fix(t, 'budget'));
+    if (n) save();
+    return n;
+  }
+  const POTS = [['paidFromSavings', 'savings'], ['fromTrip', 'the trip fund'], ['fromFund', 'the insurance fund'], ['fromYearly', 'a yearly cost'], ['household', 'household']];
+  const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+  // Looks for things that should never happen in your data. Problems (red) are almost surely wrong.
+  // Worth a look (yellow) might be fine, so those can be marked as fine and they stop showing.
+  function dataCheck() {
+    const t = C.today(), out = [], label = (e) => esc(e.note || catName(e.cat)) + ', ' + fm(e.amount) + (DATE_RE.test(e.date || '') ? ' on ' + C.shortDate(e.date) : '');
+    const add = (k, sev, text, btn, act, data) => { if (sev === 'y' && S.dismissed['chk' + k]) return; out.push({ k, sev, text, btn, act, data: data || {} }); };
+    const ids = new Set(S.expenses.map((e) => e.id));
+    S.expenses.forEach((e) => {
+      const edit = ['Fix it', 'editExp', { id: e.id }];
+      if (typeof e.amount !== 'number' || !isFinite(e.amount) || e.amount === 0) add('amt' + e.id, 'r', `${esc(e.note || catName(e.cat))} has no real amount, so it adds nothing or breaks totals.`, ...edit);
+      if (!DATE_RE.test(e.date || '')) add('dt' + e.id, 'r', `${esc(e.note || catName(e.cat))}, ${fm(e.amount || 0)}, has no proper date, so it is missing from weeks and months.`, ...edit);
+      else if (e.date > C.addDays(t, 1)) add('fut' + e.id, 'y', `${label(e)} is dated in the future. Is that a typo?`, ...edit);
+      const pots = POTS.filter((p) => e[p[0]]);
+      if (pots.length > 1) add('pot' + e.id, 'r', `${label(e)} is marked as paid from ${pots.map((p) => p[1]).join(' and ')}, so it is taken out more than once.`, ...edit);
+      if (e.cat !== '__hh' && !S.cats.some((c) => c.id === e.cat)) add('cat' + e.id, 'y', `${label(e)} has a type that no longer exists, so it shows as Other.`, ...edit);
+    });
+    // possible duplicates: same day, amount, type, and name
+    const seen = {};
+    S.expenses.filter((e) => e.amount > 0 && DATE_RE.test(e.date || '')).forEach((e) => { const k = e.date + '|' + C.cents(e.amount) + '|' + e.cat + '|' + String(e.note || '').trim().toLowerCase(); (seen[k] = seen[k] || []).push(e); });
+    Object.values(seen).filter((l) => l.length > 1).forEach((l) => add('dup' + l.map((e) => e.id).sort().join(''), 'y', `${l.length} purchases look the same: ${label(l[0])}. If you only bought it once, delete the extra.`, 'Show them', 'chkFind', { q: l[0].note || catName(l[0].cat), c: l[0].cat, f: l[0].date, t: l[0].date }));
+    // a bill checked off more than once in a month
+    const bp = {};
+    S.expenses.filter((e) => e.billId && e.amount > 0 && DATE_RE.test(e.date || '')).forEach((e) => { const k = e.billId + '|' + C.monthKey(e.date); (bp[k] = bp[k] || []).push(e); });
+    Object.keys(bp).filter((k) => bp[k].length > 1).forEach((k) => { const b = S.bills.find((x) => x.id === k.split('|')[0]), nm = b ? b.name : bp[k][0].note || 'A bill'; add('bill' + k, 'y', `${esc(nm)} was paid ${bp[k].length} times in ${C.monthName(k.split('|')[1])}. If you only paid once, delete the extra.`, 'Show them', 'chkFind', { q: '', c: bp[k][0].cat, f: k.split('|')[1] + '-01', t: k.split('|')[1] + '-' + pad(dim(k.split('|')[1])) }); });
+    // paychecks logged twice
+    const pc = {};
+    (S.paychecks || []).forEach((x) => { const k = x.date + '|' + C.cents(x.amount); (pc[k] = pc[k] || []).push(x); });
+    Object.keys(pc).filter((k) => pc[k].length > 1).forEach((k) => add('pay' + k, 'y', `A ${fm(pc[k][0].amount)} paycheck is logged ${pc[k].length} times on ${C.shortDate(pc[k][0].date)}. That counts the money twice.`, 'Show them', 'chkMonth', { mk: C.monthKey(pc[k][0].date) }));
+    // IOUs
+    S.ious.forEach((i) => {
+      if (!(i.amount >= 0) || !isFinite(i.amount)) add('iam' + i.id, 'r', `The IOU with ${esc(i.person)} has no real amount.`, 'Open IOUs', 'tab', { t: 'ious' });
+      else if (remaining(i) < -0.004) add('iov' + i.id, 'r', `${esc(i.person)} paid back ${fm(-remaining(i))} more than the IOU was for (${fm(i.amount)}). Maybe a payment was logged twice, or the purchase was refunded after they paid and you owe them the difference.`, 'Open IOUs', 'tab', { t: 'ious' });
+      if (i.expenseId && !i.settled && !ids.has(i.expenseId)) add('iex' + i.id, 'y', `The IOU with ${esc(i.person)} for ${esc(i.reason || 'a purchase')} is still open, but its purchase was deleted.`, 'Open IOUs', 'tab', { t: 'ious' });
+    });
+    // goals and funds below zero
+    ['trip', 'gen', 'mom', 'ins'].forEach((k) => { const g = S.goals[k]; if (!g) return; const v = goalTotal(k); if (v < -0.5) add('goal' + k + C.monthKey(t), 'y', `${esc(g.name)} is ${fm(v)} below zero. More was taken out of it than you put in. Add money to it, or change purchases that should not come from it to Paid from My budget.`, 'Open Goals', 'tab', { t: 'goals' }); });
+    (S.yearly || []).forEach((y) => { const b = yrBal(y); if (b < -0.004) add('yr' + y.id, 'y', `${esc(y.name)} has ${fm(b)} below zero set aside.`, 'Yearly costs', 'openMore', { v: 'yearly' }); });
+    // account balances that are not numbers
+    S.accounts.forEach((a) => { if (typeof a.balance !== 'number' || !isFinite(a.balance)) add('acct' + a.id, 'r', `${esc(a.name)} has a balance that is not a number.`, 'Fix it', 'openMore', { v: 'cards' }); });
+    out.sort((a, b) => (a.sev === b.sev ? 0 : a.sev === 'r' ? -1 : 1));
+    return out;
+  }
+  function CheckView() {
+    const list = dataCheck(), r = list.filter((x) => x.sev === 'r').length, y = list.length - r;
+    let h = back() + `<h1 class="title">Check my numbers</h1><div class="sub">Looks for mistakes in your data</div>`;
+    if (!list.length) h += card('All good', `<p class="med g">Everything checks out.</p><p class="muted">Checked ${S.expenses.length} purchase${S.expenses.length === 1 ? '' : 's'}, ${(S.paychecks || []).length} paycheck${(S.paychecks || []).length === 1 ? '' : 's'}, ${S.ious.length} IOU${S.ious.length === 1 ? '' : 's'}, your goals, funds, and balances. Nothing is taken out twice, nothing is below zero, and no amounts are broken.</p>`);
+    else h += card('Found', `<p class="med ${r ? 'r' : 'y'}">${r ? r + ' problem' + (r === 1 ? '' : 's') : ''}${r && y ? ', ' : ''}${y ? y + ' worth a look' : ''}</p><p class="muted small">Red ones are almost surely wrong. Yellow ones might be fine. If one is fine, tap It is fine and it stops showing.</p>`) +
+      card('', list.map((x) => `<div class="item"><p class="${x.sev}">${x.text}</p><div class="btns"><button class="btn small primary" data-act="${x.act}" ${Object.entries(x.data).map(([k, v]) => `data-${k}="${esc(String(v))}"`).join(' ')}>${x.btn}</button>${x.sev === 'y' ? `<button class="btn small" data-act="chkOk" data-k="${esc(x.k)}">It is fine</button>` : ''}</div></div>`).join(''));
+    h += card('What it cannot catch', '<p class="muted">It only finds things that are impossible or look off. It cannot tell if a number you typed is wrong, or if you forgot to log something. For that, do the balance check each month and compare with your bank.</p><button class="mt8 btn" data-act="openMore" data-v="reconcile">Balance check</button>');
+    return h;
+  }
+  actions.chkOk = (d) => { S.dismissed['chk' + d.k] = true; save(); render(); };
+  actions.chkFind = (d) => { ['hmin', 'hmax', 'hsort'].forEach((k) => { ui[k] = ''; }); ui.hq = d.q || ''; ui.hcat = d.c || ''; ui.hrng = d.f ? 'custom' : 'all'; ui.hfrom = d.f || ''; ui.hto = d.t || ''; ui.hist = 40; ui.tab = 'budget'; ui.bview = 'hist'; ui.more = null; render(); window.scrollTo(0, 0); };
+  actions.chkMonth = (d) => { ui.tab = 'budget'; ui.bview = 'month'; ui.mk = d.mk; ui.more = null; render(); window.scrollTo(0, 0); };
+  function checkTodo(add) {
+    const l = dataCheck(); if (!l.length) return;
+    const r = l.filter((x) => x.sev === 'r').length;
+    let h = 0; l.forEach((x) => { for (const ch of x.k) h = (h * 31 + ch.charCodeAt(0)) | 0; });
+    add('chk' + h, `Check my numbers found ${r ? r + ' problem' + (r === 1 ? '' : 's') : l.length + ' thing' + (l.length === 1 ? '' : 's') + ' worth a look'} in your data.`, 'openMore', 'Look', { v: 'check' }, r ? 'r' : 'y');
+  }
+
+  // Guided balance check: type what your bank and cards say, and see if the app agrees.
+  function ReconcileView() {
+    const t = C.today(), mk = C.monthKey(t);
+    let h = back() + `<h1 class="title">Balance check</h1><div class="sub">Make sure the app matches your bank</div>`;
+    if (!S.accounts.length) return h + card('', '<p class="muted">Add your cards and accounts first in Cards and balances.</p><button class="mt8 btn" data-act="openMore" data-v="cards">Cards and balances</button>');
+    h += card('How it works', `<p class="muted">Open your bank app. For each account, type the balance it shows right now. For a credit card, type what you owe. The app shows if it agrees.${S.autoBal ? '' : ' Automatic balances are off, so the app only knows the numbers you typed in Cards and balances.'}</p>${S.balCheck === mk ? '<p class="small g mt8">You already did this month\'s check.</p>' : ''}`);
+    h += S.accounts.map((a) => {
+      const recent = S.expenses.filter((e) => e.account === a.id && DATE_RE.test(e.date || '') && e.date >= C.addDays(t, -14) && e.date <= t).sort((x, y) => (x.date < y.date ? 1 : -1)).slice(0, 8);
+      return card(esc(a.name) + (a.last4 ? ' ' + esc(a.last4) : ''), `<div class="row item"><span>The app says</span><b>${a.balance < 0 ? '-' : ''}${fm(a.balance || 0)}${a.type === 'card' ? ' owed' : ''}</b></div><label class="f">${a.type === 'card' ? 'Your card app says you owe' : 'Your bank app says'}</label><input type="text" inputmode="decimal" data-rc="${a.id}" autocomplete="off" placeholder="0.00" value="${esc(ui.rc && ui.rc[a.id] != null ? ui.rc[a.id] : '')}"><div id="rcd_${a.id}">${rcDiff(a)}</div>` +
+        (recent.length ? `<details class="more mt8"><summary>Last 2 weeks on this account <span class="muted small">to find a difference</span></summary>${recent.map(expRow).join('')}</details>` : ''));
+    }).join('');
+    h += `<div class="btns"><button class="btn primary" data-act="rcSave">Save and use the bank's numbers</button></div><p class="muted small mt8">Only accounts you typed a number for are changed. If a difference is a purchase you forgot, log it first, then check again. The app keeps a short history of each check.</p>`;
+    const log = (S.balLog || []).slice(-6).reverse();
+    if (log.length) h += card('Past checks', log.map((x) => `<div class="row item"><span>${C.shortDate(x.date)}, ${esc(x.name)}</span><b class="${Math.abs(x.diff) < 0.005 ? 'g' : 'y'}">${Math.abs(x.diff) < 0.005 ? 'Matched' : 'Off by ' + fm(x.diff)}</b></div>`).join(''));
+    return h;
+  }
+  function rcDiff(a) {
+    const raw = ui.rc && ui.rc[a.id]; if (raw == null || String(raw).trim() === '') return '';
+    const v = C.round2(C.num(raw)), d = C.round2(v - (a.balance || 0));
+    if (Math.abs(d) < 0.005) return '<p class="g mt8">Matches. Nice.</p>';
+    const more = a.type === 'card' ? (d > 0 ? 'The card owes more than the app knows. Maybe a purchase is not logged.' : 'The card owes less than the app knows. Maybe a payment or refund is not logged.') : (d > 0 ? 'The bank has more than the app knows. Maybe a paycheck, refund, or transfer is not logged.' : 'The bank has less than the app knows. Maybe a purchase is not logged.');
+    return `<p class="y mt8">Off by ${fm(d)}. ${more}</p>`;
+  }
+  actions.rcSave = () => {
+    const t = C.today(); let n = 0;
+    S.balLog = S.balLog || [];
+    S.accounts.forEach((a) => {
+      const raw = ui.rc && ui.rc[a.id]; if (raw == null || String(raw).trim() === '') return;
+      const v = C.round2(C.num(raw)); S.balLog.push({ date: t, id: a.id, name: a.name, app: C.round2(a.balance || 0), bank: v, diff: C.round2(v - (a.balance || 0)) });
+      a.balance = v; n++;
+    });
+    if (!n) { toast('Type at least one balance first'); return; }
+    S.balLog = S.balLog.slice(-60); S.balCheck = C.monthKey(t); ui.rc = {};
+    save(); render(); toast(n + ' balance' + (n === 1 ? '' : 's') + ' saved');
+  };
 
   // ---------- boot ----------
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

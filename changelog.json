@@ -1,5 +1,32 @@
 [
   {
+    "v": 47,
+    "date": "2026-12-01",
+    "title": "Keeping your numbers right",
+    "items": [
+      {
+        "type": "new",
+        "text": "Check my numbers, in Settings and More. It looks through your data for mistakes, like a purchase taken out of two places, a paycheck or bill logged twice, an IOU paid back more than it was for, or a fund below zero. Red means almost surely wrong, yellow might be fine. Each one has a button to fix it. If it finds something, the To do card on Home tells you."
+      },
+      {
+        "type": "new",
+        "text": "Balance check, in More. Type what your bank and card apps say, and the app shows if it matches. If not, it lists the last two weeks on that account so you can find what is missing. The end of month reminder now opens it."
+      },
+      {
+        "type": "change",
+        "text": "When you log a purchase, More options now has one Paid from choice: My budget, Savings, Trip spending, or Household. Only one can be picked, so a purchase can never be taken out of two places."
+      },
+      {
+        "type": "fix",
+        "text": "Bank imports dated during a trip now count as trip spending, like purchases you log by hand."
+      },
+      {
+        "type": "fix",
+        "text": "Every amount is now kept to exact cents, so totals can never drift."
+      }
+    ]
+  },
+  {
     "v": 46,
     "date": "2026-12-01",
     "title": "Bug fixes",
