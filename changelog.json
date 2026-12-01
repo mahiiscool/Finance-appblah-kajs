@@ -1,5 +1,20 @@
 [
   {
+    "v": 50,
+    "date": "2026-12-01",
+    "title": "Clearer weekly money in setup",
+    "items": [
+      {
+        "type": "change",
+        "text": "Quick setup now says gas is its own monthly amount, separate from your weekly money."
+      },
+      {
+        "type": "new",
+        "text": "Quick setup has a new checkbox to pay for haircuts or personal care out of your weekly money, if that is easier to track. Then it counts toward your weekly limit instead of being its own monthly amount. If it has a recurring bill, it stays monthly."
+      }
+    ]
+  },
+  {
     "v": 49,
     "date": "2026-12-01",
     "title": "Autopay on a card, and bills that set themselves up",
