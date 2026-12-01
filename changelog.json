@@ -1,5 +1,40 @@
 [
   {
+    "v": 46,
+    "date": "2026-12-01",
+    "title": "Bug fixes",
+    "items": [
+      {
+        "type": "fix",
+        "text": "Money you set aside for yearly costs already went to savings, so the end of month leftover no longer tells you to move it again. The close out now lists it too."
+      },
+      {
+        "type": "fix",
+        "text": "If you pay a yearly cost and it is more than you set aside, the extra counts as coming from savings, and next year starts fresh instead of owing."
+      },
+      {
+        "type": "fix",
+        "text": "The amount to set aside each month for a yearly cost no longer adds a stray cent."
+      },
+      {
+        "type": "fix",
+        "text": "While logging during a trip, changing the date to a day outside the trip now unticks trip spending on its own, and ticks it again for a trip day."
+      },
+      {
+        "type": "fix",
+        "text": "If you delete the purchase you made from your wishlist, the item goes back to Still want."
+      },
+      {
+        "type": "new",
+        "text": "Editing a yearly cost payment now has a box to keep it as a yearly cost or turn it into a normal purchase."
+      },
+      {
+        "type": "fix",
+        "text": "The New dot on More no longer shows for updates that do not apply to you, and a brand new install does not start with old updates marked new."
+      }
+    ]
+  },
+  {
     "v": 45,
     "date": "2026-12-01",
     "title": "Wishlist, yearly costs, trip mode, and more",

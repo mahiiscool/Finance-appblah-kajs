@@ -282,11 +282,14 @@
     const bills = C.round2(sum(S.cats.filter((c) => c.kind === 'fixed'), (c) => b.amounts[c.id] || 0)), weekly = monthPlan(mk), need = C.round2(bills + weekly);
     const days = paydaysIn(mk, done ? null : t), per = checkFor(mk);
     const expected = days ? C.round2(days.length * per) : null, gap = expected === null ? 0 : C.round2(expected - got), missed = expected === null ? null : gap >= per / 2 ? gap : 0;
-    const moved = payMoved(mk), pull = C.round2(Math.max(0, need + moved - made)), pulled = C.round2(((S.pulled || {})[mk] || 0) + ((offOf(mk) || {}).moved || 0));
+    const moved = payMoved(mk), yrm = yrMoved(mk), pull = C.round2(Math.max(0, need + moved + yrm - made)), pulled = C.round2(((S.pulled || {})[mk] || 0) + ((offOf(mk) || {}).moved || 0));
     const out = monthOut(mk);
     return { done, made, typed, noPay: !typed && got === 0, bills, weekly, weeks: weeksOf(mk).length, need, pull, pulled, still: C.round2(Math.max(0, pull - pulled)),
-      out, moved, realShort: C.round2(Math.max(0, out + moved - made)), checks: days ? days.length : null, per, expected, missed };
+      out, moved, yrm, realShort: C.round2(Math.max(0, out + moved + yrm - made)), checks: days ? days.length : null, per, expected, missed };
   }
+  // Money set aside for yearly costs that month. You moved it to savings yourself, so it already left checking.
+  // A starting amount or a shortfall covered from savings never came from that month's checking, so they do not count.
+  const yrMoved = (mk) => C.round2(sum(S.yearly || [], (y) => sum((y.saved || []).filter((x) => !x.note && C.monthKey(x.date) === mk), (x) => x.amount)));
   // Savings you moved to goals on payday that month. That money already left checking.
   const payMoved = (mk) => C.round2(sum(Object.values(S.goals), (g) => sum((g.contribs || []).filter((c) => !c.bonus && (c.fromPay || c.note === 'From paycheck') && C.monthKey(c.date) === mk), (c) => c.amount)));
   // What to move to savings after a month: what was left, minus what you already saved on payday.
@@ -294,7 +297,7 @@
   function leftToMove(mk) {
     const lo = LO(); if (mk < lo.start || mk >= C.monthKey(C.today()) || lo.moved[mk] !== undefined) return 0;
     if (closeOut(mk).pull >= 1) return 0;
-    const v = C.round2(leftoverOf(mk) - payMoved(mk)); return v >= 1 ? v : 0;
+    const v = C.round2(leftoverOf(mk) - payMoved(mk) - yrMoved(mk)); return v >= 1 ? v : 0;
   }
   function offPlan(mk) {
     const o = offOf(mk); if (!o) return null;
@@ -613,7 +616,7 @@
     if (last >= lo.start) {
       const co = closeOut(last), nm = C.monthName(last);
       if (co.noPay) add('coinc' + last, `Close out ${nm}: no paycheck is logged. Log your paychecks, or enter what you made, even 0, so the app can tell you what to pull from savings.`, 'fixIncome', 'Enter pay', { mk: last }, 'y');
-      else if (co.still >= 1) add('co' + last + co.pulled, `Close out ${nm}: you made ${fm(co.made)}${co.missed ? ' (' + fm(co.missed) + ' less than your usual paychecks)' : ''}${co.moved ? ', saved ' + fm(co.moved) + ' of it on payday,' : ''} and needed ${fm(co.need)}. Pull ${fm(co.still)} from savings.`, 'pullSav', 'I pulled it', { mk: last, amt: co.still }, 'y');
+      else if (co.still >= 1) add('co' + last + co.pulled, `Close out ${nm}: you made ${fm(co.made)}${co.missed ? ' (' + fm(co.missed) + ' less than your usual paychecks)' : ''}${co.moved ? ', saved ' + fm(co.moved) + ' of it on payday,' : ''}${co.yrm ? ' set aside ' + fm(co.yrm) + ' for yearly costs,' : ''} and needed ${fm(co.need)}. Pull ${fm(co.still)} from savings.`, 'pullSav', 'I pulled it', { mk: last, amt: co.still }, 'y');
     }
     // time off planned for this month: money to move from savings ahead of time
     [mk].forEach((m) => { const op = offPlan(m); if (!op || m < lo.start) return;
@@ -818,6 +821,7 @@
       inner += payList(mk);
       if (co.missed) inner += row('Pay missed', co.missed, 'r', 'Usual paychecks minus what you logged');
       if (co.moved) inner += row('Saved on payday', co.moved, 'g', 'Already moved to your goals, so it is not there to spend');
+      if (co.yrm) inner += row('Set aside for yearly costs', co.yrm, 'g', 'Already moved to savings, so it is not there to spend');
       inner += row('You need', co.need, '', `Bills ${fm(co.bills)} plus weekly money ${fm(co.weekly)} (${co.weeks} weeks)`);
       if (co.noPay && co.done) inner += `<p class="small y mt8">No paycheck logged for this month. Log them or tap Set this month's income, even 0, to see what to pull.</p>`;
       else if (co.pull < 0.01) inner += `<p class="small g mt8">${co.done ? 'You made enough. Nothing to pull from savings.' : 'You have made enough for this month already. Nothing to pull.'}</p>`;
@@ -958,14 +962,16 @@
   // ---------- what's new ----------
   // The list lives in changelog.json in the repo, so every push updates it without changing the app code.
   let LOG = null, logBusy = false;
-  const logTop = () => (LOG && LOG.length ? Math.max(...LOG.map((x) => x.v || 0)) : 0);
+  // Only entries this person can see count, so a blank setup never gets a New dot for Mahi only entries.
+  const logVisible = (x) => mahi() || (x.items || []).some((i) => i.who !== 'mahi');
+  const logTop = () => { const l = LOG ? LOG.filter(logVisible) : []; return l.length ? Math.max(...l.map((x) => x.v || 0)) : 0; };
   const logUnread = () => !!(S && LOG && logTop() > (S.logSeen || 0));
   async function loadLog(rerender) {
     if (logBusy) return; logBusy = true;
     try {
       let res;
       try { res = await fetch('changelog.json', { cache: 'no-store' }); } catch (e) { res = await caches.match('changelog.json'); }
-      if (res && res.ok) { const j = await res.json(); if (Array.isArray(j)) { const had = logTop(); LOG = j; if (rerender || logTop() !== had) render(); } }
+      if (res && res.ok) { const j = await res.json(); if (Array.isArray(j)) { const had = logTop(); LOG = j; if (S && !S.setupDone && !S.expenses.length && logTop() > (S.logSeen || 0)) { S.logSeen = logTop(); save(); } if (rerender || logTop() !== had) render(); } }
     } catch (e) {}
     logBusy = false;
   }
@@ -1609,7 +1615,7 @@
     const cat = e ? e.cat : preCat || (isFlex(ui.lastCat) ? ui.lastCat : 'food'), acct = e ? e.account : S.lastAccount;
     ui.rcpt = null; ui.rcptDel = false; ui.rcptFor = e ? e.id : null;
     openSheet(`<h2>${e ? (e.amount < 0 ? 'Edit refund' : 'Edit expense') : 'Add expense'}</h2>${e ? `<p class="muted small">${esc(addedText(e))}</p>` : ''}<form data-form="expense"><input type="hidden" name="id" value="${id || ''}">
-      <input class="amount" name="amount" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off" value="${e ? Math.abs(e.amount).toFixed(2) : pre.amount ? pre.amount.toFixed(2) : ''}" required>${pre.wish ? `<input type="hidden" name="wish" value="${esc(pre.wish)}">` : ''}${onTrip ? '<p class="small b mt8">Trip mode is on, so this counts as trip spending. To change that, open More options.</p>' : ''}
+      <input class="amount" name="amount" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off" value="${e ? Math.abs(e.amount).toFixed(2) : pre.amount ? pre.amount.toFixed(2) : ''}" required>${pre.wish ? `<input type="hidden" name="wish" value="${esc(pre.wish)}">` : ''}${!e && S.trips.length ? `<p class="small b mt8 tripnote" ${onTrip ? '' : 'hidden'}>Trip mode is on, so this counts as trip spending. To change that, open More options.</p>` : ''}
       <label class="f">Spending money</label><div class="chips">${S.cats.filter((c) => c.kind === 'flex').map((c) => `<input type="radio" id="c_${c.id}" name="cat" value="${c.id}" ${c.id === cat ? 'checked' : ''}><label for="c_${c.id}">${esc(c.name)}</label>`).join('')}</div>
       <label class="f">Bills and gas</label><div class="chips">${S.cats.filter((c) => c.kind !== 'flex').map((c) => `<input type="radio" id="c_${c.id}" name="cat" value="${c.id}" ${c.id === cat ? 'checked' : ''}><label for="c_${c.id}">${esc(c.name)}</label>`).join('')}</div>
       <label class="f">Note</label><input type="text" name="note" autocomplete="off" placeholder="Optional, like Chipotle" value="${esc(e ? e.note : pre.note || '')}">
@@ -1624,6 +1630,7 @@
       <label class="check"><input type="checkbox" name="trip" ${tripOn ? 'checked' : ''}>Trip spending, paid from the ${esc(S.goals.trip.name || 'trip fund')}</label>
       <label class="check"><input type="checkbox" name="household" ${e && e.household ? 'checked' : ''}>Household charge, ignore it</label>
       ${e && e.amount > 0 ? `<label class="check"><input type="checkbox" name="pending" ${e.refundPending ? 'checked' : ''}>I returned this, waiting on the refund</label>` : ''}
+      ${e && e.fromYearly ? `<label class="check"><input type="checkbox" name="yearly" checked>Yearly cost, paid from what you set aside</label>` : ''}
       ${e && e.cat === 'insurance' && e.amount > 0 ? `<label class="check"><input type="checkbox" name="fromFund" ${e.fromFund ? 'checked' : ''}>The real insurance bill, paid from the insurance fund</label>` : ''}
       ${e ? `<button class="mt btn danger" type="button" data-act="delExp" data-id="${e.id}">Delete ${e.amount < 0 ? 'refund' : 'expense'}</button>` : ''}</details>
       <div class="btns sheetbar"><button class="btn" type="button" data-act="closeSheet">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>`);
@@ -1687,7 +1694,8 @@
       const old = id ? S.expenses.find((x) => x.id === id) : null;
       if (old && old.iouForgive && refund) { toast('A forgiven IOU cannot be a refund'); return; }
       const pend = !refund && !!fd.get('pending');
-      const rec = { amount: refund ? -amount : amount, refundPending: pend, pendSince: pend ? (old && old.refundPending && old.pendSince) || C.today() : undefined, fromFund: cat === 'insurance' && (refund ? !!(old && old.fromFund) : !!fd.get('fromFund')), cat, note: (fd.get('note') || '').trim(), account: fd.get('account'), date: fd.get('date') || C.today(), paidFromSavings: !fd.get('trip') && !!fd.get('oneTime'), fromTrip: !!fd.get('trip'), household: !!fd.get('household'), forOther: forOther ? person : '', takeout: !refund && cat === 'food' && !fd.get('household') };
+      const yrKeep = !!(old && old.fromYearly && fd.get('yearly'));
+      const rec = { amount: refund ? -amount : amount, refundPending: pend, pendSince: pend ? (old && old.refundPending && old.pendSince) || C.today() : undefined, fromFund: cat === 'insurance' && (refund ? !!(old && old.fromFund) : !!fd.get('fromFund')), cat, note: (fd.get('note') || '').trim(), account: fd.get('account'), date: fd.get('date') || C.today(), paidFromSavings: !yrKeep && !fd.get('trip') && !!fd.get('oneTime'), fromTrip: !yrKeep && !!fd.get('trip'), fromYearly: yrKeep ? old.fromYearly : '', household: !!fd.get('household'), forOther: forOther ? person : '', takeout: !refund && cat === 'food' && !fd.get('household') };
       let exp = old, msg = refund ? 'Refund saved' : 'Saved';
       if (exp) { revertBal(exp); if (exp.billCatWas && cat !== exp.cat) delete exp.billCatWas; Object.assign(exp, rec); } else { exp = Object.assign({ id: uid(), source: 'manual', addedAt: new Date().toISOString() }, rec); S.expenses.push(exp); }
       applyBal(exp);
@@ -1904,6 +1912,7 @@
       S.expenses = S.expenses.filter((x) => x !== e);
       S.ious = S.ious.filter((i) => !(i.expenseId === e.id && !i.payments.length));
       if (e.iouForgive) { const i = S.ious.find((x) => x.id === e.iouForgive); if (i) { i.settled = false; delete i.forgiven; } }
+      (S.wish || []).forEach((w) => { if (w.expId === e.id && w.status === 'bought') { w.status = 'want'; delete w.expId; } });
       save(); closeSheet(); render(); toast(e.iouForgive ? 'Deleted. The IOU is open again.' : 'Deleted');
     },
     closeSheet() { closeSheet(); },
@@ -2261,6 +2270,10 @@
       save();
       if (el.dataset.re) { if (el.tagName === 'SELECT') render(); else setTimeout(renderWhenIdle, 0); }
       return;
+    }
+    if (el.name === 'date' && el.type === 'date' && S && S.trips && S.trips.length) {
+      const f = el.closest('form[data-form=expense]'), tb = f && f.querySelector('input[name=trip]');
+      if (f && tb && !f.querySelector('input[name=id]').value) { const on = !!activeTrip(el.value || C.today()); tb.checked = on; const n = f.querySelector('.tripnote'); if (n) n.hidden = !on; }
     }
     if (el.dataset && el.dataset.toggle) { const box = $('#' + el.dataset.toggle); if (box) box.hidden = !el.checked; return; }
     if (el.dataset && el.dataset.ri !== undefined && ui.imp && ui.imp.items) {
@@ -2957,7 +2970,7 @@
   function yrPlan(y) {
     const mk = C.monthKey(C.today()), inMonth = C.round2(sum(y.saved.filter((s) => C.monthKey(s.date) === mk), (s) => s.amount));
     const before = C.round2(yrBal(y) - inMonth), need = Math.max(0, C.round2(y.amount - before));
-    const per = Math.ceil(need / yrMonths(y) * 100) / 100;
+    const per = Math.ceil(Math.round(need * 100) / yrMonths(y) - 1e-9) / 100;
     return { per, inMonth, left: Math.max(0, C.round2(per - inMonth)), bal: yrBal(y) };
   }
   function YearlyView() {
@@ -3023,9 +3036,11 @@
     if (!(amount > 0)) { toast('Enter the amount'); return; }
     const e = { id: uid(), amount, cat: fd.get('cat') || 'other', note: y.name, account: fd.get('account'), date, paidFromSavings: false, fromTrip: false, household: false, fromFund: false, forOther: '', takeout: false, source: 'manual', addedAt: new Date().toISOString(), fromYearly: y.id };
     S.expenses.push(e); applyBal(e); S.lastAccount = e.account;
+    const short = C.round2(-yrBal(y));
+    if (short > 0.004) y.saved.push({ id: uid(), date, amount: short, note: 'Covered from savings' });
     if (y.repeat) { if (!fd.get('same')) y.amount = amount; let n = C.addMonths(y.due, 12); while (n <= date) n = C.addMonths(n, 12); y.due = n; }
     else y.done = true;
-    save(); closeSheet(); render(); toast(y.repeat ? 'Paid. Next one is due ' + C.shortDate(y.due) + '.' : 'Paid');
+    save(); closeSheet(); render(); toast((short > 0.004 ? fm(short) + ' more than you set aside came from savings. ' : '') + (y.repeat ? 'Paid. Next one is due ' + C.shortDate(y.due) + '.' : 'Paid'));
   };
   function yearlyTodo(add) {
     const t = C.today(), mk = C.monthKey(t), list = yrActive();
