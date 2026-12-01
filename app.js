@@ -61,16 +61,16 @@
         gen: { name: 'General savings', target: 0, contribs: [] }
       },
       bills: [
-        { id: 'b1', name: 'Car insurance fund', amount: 200, day: null, cat: 'insurance' },
+        { id: 'b1', name: 'Car insurance', amount: 200, day: null, cat: 'insurance' },
         { id: 'b2', name: 'Flex pay', amount: 53.66, day: null, cat: 'flexpay' },
         { id: 'b3', name: "Dad's payment", amount: 136.82, day: null, cat: 'dad' },
         { id: 'b4', name: 'Phone', amount: 54, day: null, cat: 'phone' },
         { id: 'b5', name: 'Gym', amount: 25, day: null, cat: 'gym' },
-        { id: 'b6', name: 'Windscribe', amount: 2, day: null, cat: 'subs' },
+        { id: 'b11', name: 'Haircut', amount: 42, day: null, cat: 'haircut' },
         { id: 'b7', name: 'Google Photos', amount: 2, day: null, cat: 'subs' },
         { id: 'b8', name: 'Spotify', amount: 12.99, day: null, cat: 'subs' },
-        { id: 'b9', name: 'Snapchat Premium', amount: 5, day: null, cat: 'subs' },
-        { id: 'b10', name: 'Claude', amount: 20, day: null, cat: 'subs' }
+        { id: 'b9', name: 'Snapchat', amount: 5, day: null, cat: 'subs' },
+        { id: 'b10', name: 'Claude', amount: 18, day: null, cat: 'subs' }
       ],
       household: { items: [
         { id: 'h1', name: 'Family phone plan', amount: 181.83 }, { id: 'h2', name: 'DTE', amount: 195 },
@@ -212,6 +212,13 @@
   function renameOwnCat(bill, was) { const c = S.cats.find((x) => x.id === bill.cat); if (c && c.custom && bill.name && c.name === was) c.name = bill.name.slice(0, 40); }
   // Bill type choices: monthly fixed costs only, so a bill never eats your weekly money.
   const billCatOpts = (sel) => `<option value="__new" ${sel === '__new' ? 'selected' : ''}>Its own bill type</option>` + S.cats.filter((c) => c.kind === 'fixed' || c.id === sel).map((c) => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
+  // Where a bill is paid from. Autopay uses checking unless the bill says a card or another account.
+  const acctOk = (id) => !!id && S.accounts.some((a) => a.id === id);
+  const chkId = () => { const c = S.accounts.find((a) => a.type === 'checking'); return c ? c.id : S.lastAccount; };
+  const billAcct = (b, fallback) => (acctOk(b.account) ? b.account : fallback);
+  const billAcctOpts = (sel) => S.accounts.map((a) => `<option value="${a.id}" ${a.id === sel ? 'selected' : ''}>${esc(a.name)}${a.last4 ? ' ' + esc(a.last4) : ''}${a.type === 'card' ? ' (card)' : ''}</option>`).join('');
+  // Fixed budget items that have money planned but no bill, so nothing ever checks them off.
+  const noBillCats = () => S.cats.filter((c) => c.kind === 'fixed' && c.id !== 'subs' && (budgetOf().amounts[c.id] || 0) > 0 && !S.bills.some((x) => x.cat === c.id) && !S.dismissed['nb' + c.id]);
   // The weekly spending money card, used on Home and in Budget > Week.
   function weekHero(ws, isNow) {
     const base = fwAt(ws), we = C.addDays(ws, 6), fw = weekLimit(ws), sp = weekSpend(ws), left = C.round2(fw - sp), pct = fw > 0 ? sp / fw : (fw < 0 || sp > 0 ? 1 : 0);
@@ -498,8 +505,7 @@
         const m = chargeFor(b, mk);
         if (m) { m.billId = b.id; m.autoMk = mk; if (m.cat !== b.cat) { m.billCatWas = m.cat; m.cat = b.cat; } m.takeout = false; }
         else {
-          const chk = S.accounts.find((a) => a.type === 'checking');
-          const e = { id: uid(), amount: C.round2(b.amount), cat: b.cat, note: b.name, account: chk ? chk.id : S.lastAccount, date, paidFromSavings: false, forOther: '', takeout: false, billId: b.id, source: 'bill', autoPay: true, autoMk: mk };
+          const e = { id: uid(), amount: C.round2(b.amount), cat: b.cat, note: b.name, account: billAcct(b, chkId()), date, paidFromSavings: false, forOther: '', takeout: false, billId: b.id, source: 'bill', autoPay: true, autoMk: mk };
           S.expenses.push(e); applyBal(e);
         }
         n++;
@@ -1060,8 +1066,8 @@
     ['Your weekly money', 'The ring on Home is how much you have left to spend this week on everything that is not a bill: food, fun, shopping. A new week starts every Sunday. Green means you are fine, yellow means slow down, red means you went over.', [['Open this week', 'weekDetail', {}]]],
     ['Log what you spend', 'Tap the blue plus button at the bottom. Type the amount, tap what it was for, and Save. That is it. More options has the date, which card you used, refunds, and buying for someone else. Forgot something last week? In Budget, tap Previous, then tap any purchase to fix it, or tap Add a purchase to that week.', [['Log something', 'add', {}]]],
     ['Payday', 'Every time you get paid, tap I got paid on Home and type the amount that landed in your account. The app shows where the paycheck should go. Logging every paycheck is what lets the app tell you if you came up short. Logged a wrong one? Budget, Month lists your paychecks, and Delete undoes it.', [['I got paid', 'paycheck', {}], ['See this month', 'bview', { v: 'month', go: 1 }]]],
-    ['Bills', 'Your monthly bills live in More, Recurring bills. Adding one there also adds it to your monthly budget. Check a bill off when you pay it. If a bank import already brought in that charge, checking it off matches it, so it only counts once. Give each one a due day to get reminders.', [['Recurring bills', 'openMore', { v: 'bills' }]]],
-    ['Autopay bills', 'If your bank pays a bill by itself, open it in Recurring bills and tick Autopay. From then on the app checks it off for you every month: on its due day, or on the 1st if it has no due day. It counts as spent right away, so you never log it. If the bank charge shows up in an import, it is matched to the bill, so it only counts once. Skipped a month or cancelled it? Uncheck it for that month and the app leaves it off. Uncheck Autopay to stop it for good.', [['Recurring bills', 'openMore', { v: 'bills' }]]],
+    ['Bills', 'Your monthly bills live in More, Recurring bills. Adding one there also adds it to your monthly budget. Check a bill off when you pay it. If a bank import already brought in that charge, checking it off matches it, so it only counts once. Give each one a due day to get reminders. If something in your budget has no bill yet, Recurring bills lists it under In your budget, not a bill yet: tap Make it a bill, or Not a bill for things you log yourself like gas.', [['Recurring bills', 'openMore', { v: 'bills' }]]],
+    ['Autopay bills', 'If your bank pays a bill by itself, open it in Recurring bills and tick Autopay. From then on the app checks it off for you every month: on its due day, or on the 1st if it has no due day. It counts as spent right away, so you never log it. If the bank charge shows up in an import, it is matched to the bill, so it only counts once. Skipped a month or cancelled it? Uncheck it for that month and the app leaves it off. Uncheck Autopay to stop it for good. If it autopays on a credit card, set Paid from to that card so the card balance is right.', [['Recurring bills', 'openMore', { v: 'bills' }]]],
     ['How your month adds up', 'Budget, Month, Month result shows the math. What you saved = the paychecks you logged that month, minus your bills (autopay ones count by themselves), minus everything you logged (gas, haircut, weekly money, and the rest). Spending less than the budget on gas or anything else counts as saved. A paycheck counts in the month it lands in your bank, even if the work was last month. It also shows a typical month: your usual income minus your whole budget, so you can see if this month was better or worse. If a month cost more than you made, the 1st tells you to pull the difference from savings.', [['See this month', 'bview', { v: 'month', go: 1 }]]],
     ['The To do card', 'Home shows a To do card when something needs you: a paycheck to log, a bill past due, a refund you are waiting on, a backup. Tap the button to do it, or Later to hide it until tomorrow. If a payday really had no paycheck, tap No paycheck. The app keeps track so you do not have to.', []],
     ['Going over', 'If you spend more than your weekly money, next week starts with that much less. If a week goes really bad, use Cover with savings on Home instead. You can turn this off in Budget and income, under Rollover.', []],
@@ -1147,9 +1153,11 @@
     let h = back() + `<h1 class="title">Recurring bills</h1><div class="sub">Check a bill to count it as spent. Autopay bills check themselves off.</div>` + monthNav(mk, 'bnav');
     h += card('Bills', S.bills.map((b) => {
       const paid = billPaid(b, mk), due = b.day ? dueDate(mk, b.day) : null, late = billLate(b, mk, t);
-      return `<div class="item row"><label class="f1 check"><input type="checkbox" data-act="billPaid" data-id="${b.id}" ${paid ? 'checked' : ''}><span><span class="t ${late ? 'r' : ''}">${esc(b.name)}</span>${b.auto ? '<span class="pill g">Autopay</span>' : ''}<br><span class="muted small">${fm(b.amount)}, ${due ? 'due ' + C.shortDate(due) : b.auto ? 'counted on the 1st' : 'no due day set'}${b.auto && !paid && (S.autoSkip || {})[autoKey(b.id, mk)] ? '. Left off this month' : ''}</span></span></label><button class="btn small" data-act="editBill" data-id="${b.id}">Edit</button></div>`;
+      return `<div class="item row"><label class="f1 check"><input type="checkbox" data-act="billPaid" data-id="${b.id}" ${paid ? 'checked' : ''}><span><span class="t ${late ? 'r' : ''}">${esc(b.name)}</span>${b.auto ? '<span class="pill g">Autopay</span>' : ''}<br><span class="muted small">${fm(b.amount)}, ${due ? 'due ' + C.shortDate(due) : b.auto ? 'counted on the 1st' : 'no due day set'}${acctOk(b.account) && b.account !== chkId() ? ', on ' + esc(S.accounts.find((a) => a.id === b.account).name) : ''}${b.auto && !paid && (S.autoSkip || {})[autoKey(b.id, mk)] ? '. Left off this month' : ''}</span></span></label><button class="btn small" data-act="editBill" data-id="${b.id}">Edit</button></div>`;
     }).join('') || '<p class="muted">No bills yet.</p>');
     h += `<button class="mb16 btn primary" data-act="addBill">Add a bill</button>`;
+    const nbc = noBillCats();
+    if (nbc.length) h += card('In your budget, not a bill yet', `<p class="muted">These have money planned every month but no bill, so nothing checks them off. Make one a bill if it is the same each month. Tap Not a bill for things you log yourself, like gas.</p>` + nbc.map((c) => `<div class="item"><div class="row"><span class="t">${esc(c.name)}</span><b>${fm(budgetOf().amounts[c.id])}</b></div><div class="btns"><button class="btn small primary" data-act="nbMake" data-id="${c.id}">Make it a bill</button><button class="btn small" data-act="nbSkip" data-id="${c.id}">Not a bill</button></div></div>`).join(''));
     const mon = sum(S.bills, (b) => b.amount), subs = S.bills.filter((b) => b.cat === 'subs');
     if (S.bills.length) h += card('Yearly cost', `<p class="big">${fm(mon * 12)} <span class="muted med">a year</span></p><p class="muted">${fm(mon)} a month across ${S.bills.length} bill${S.bills.length === 1 ? '' : 's'}.${subs.length ? ' Subscriptions alone cost ' + fm(sum(subs, (b) => b.amount) * 12) + ' a year.' : ''}</p>`);
     if (subs.length) h += card('Subscription check', subs.map((b) => {
@@ -1616,7 +1624,7 @@
         S.cats.filter((c) => c.kind === 'fixed').map((c) => `<label class="f">${esc(c.name)}</label>${mIn('c_' + c.id, b.amounts[c.id])}`).join('');
 
     } else if (step === 'bills') {
-      body = `<p class="muted">Due days let the app warn you, plan each paycheck, and put bills on your calendar.</p>` + S.bills.map((x) => `<div class="card inset"><label class="f">Name</label><input type="text" name="bn_${x.id}" value="${esc(x.name)}" autocomplete="off"><div class="two"><div><label class="f">Amount</label>${mIn('ba_' + x.id, x.amount)}</div><div><label class="f">Due day</label><input type="number" min="1" max="31" name="bd_${x.id}" value="${x.day || ''}" placeholder="1 to 31"></div></div><label class="f">Type</label><select name="bc_${x.id}">${billCatOpts(x.cat)}</select><label class="check mt8"><input type="checkbox" name="bp_${x.id}" ${x.auto ? 'checked' : ''}>Autopay: comes out of my bank on its own</label><button type="button" class="mt8 btn small danger" data-act="wizRmBill" data-id="${x.id}">Remove bill</button></div>`).join('') +
+      body = `<p class="muted">Due days let the app warn you, plan each paycheck, and put bills on your calendar.</p>` + S.bills.map((x) => `<div class="card inset"><label class="f">Name</label><input type="text" name="bn_${x.id}" value="${esc(x.name)}" autocomplete="off"><div class="two"><div><label class="f">Amount</label>${mIn('ba_' + x.id, x.amount)}</div><div><label class="f">Due day</label><input type="number" min="1" max="31" name="bd_${x.id}" value="${x.day || ''}" placeholder="1 to 31"></div></div><label class="f">Type</label><select name="bc_${x.id}">${billCatOpts(x.cat)}</select><label class="check mt8"><input type="checkbox" name="bp_${x.id}" ${x.auto ? 'checked' : ''}>Autopay: gets paid on its own</label><label class="f">Paid from</label><select name="bac_${x.id}">${billAcctOpts(billAcct(x, chkId()))}</select><button type="button" class="mt8 btn small danger" data-act="wizRmBill" data-id="${x.id}">Remove bill</button></div>`).join('') +
         `<button type="button" class="btn" data-act="wizAddBill">Add a bill</button><p class="muted small mt8">Put streaming, apps, and memberships under Subscriptions so the app can check on them. If a category budget is lower than its bills, it gets raised to cover them.</p><p class="muted small">Tick Autopay for bills your bank pays by itself. The app checks those off every month, so they count as spent without you logging them.</p>`;
     } else if (step === 'goals') {
       const g = S.goals;
@@ -1670,6 +1678,7 @@
         x.day = Math.max(0, Math.min(31, Math.round(C.num(fd.get('bd_' + x.id))))) || null;
         const bc = fd.get('bc_' + x.id) || x.cat; x.cat = bc === '__new' ? (x.name ? newFixedCat(x.name) : x.cat) : bc;
         setAuto(x, !!fd.get('bp_' + x.id));
+        const ac = fd.get('bac_' + x.id); if (acctOk(ac)) x.account = ac;
       });
       S.bills = S.bills.filter((x) => x.name);
       // A category budget should never be lower than the bills that land in it.
@@ -1845,6 +1854,7 @@
       let nb = b;
       if (b) { const was = b.name; Object.assign(b, { name, amount, day, cat }); renameOwnCat(b, was); } else { nb = Object.assign({ id: uid(), name, amount, day, cat, added: C.today() }, cat === 'subs' ? { reviewed: C.today() } : {}); S.bills.push(nb); }
       setAuto(nb, !!fd.get('auto'));
+      const ac = fd.get('account'); if (acctOk(ac)) nb.account = ac;
       const up = coverBills();
       save(); closeSheet(); render(); if (up) toast('Saved. Your monthly budget now includes it.');
     },
@@ -2242,11 +2252,13 @@
         if (S.autoSkip) delete S.autoSkip[autoKey(b.id, mk)];
         const m = chargeFor(b, mk);
         if (m) { m.billId = b.id; if (m.cat !== b.cat) { m.billCatWas = m.cat; m.cat = b.cat; } m.takeout = false; msg = 'Matched to the ' + fm(m.amount) + ' charge on ' + C.shortDate(m.date) + ', so it only counts once'; }
-        else { const e = { id: uid(), amount: b.amount, cat: b.cat, note: b.name, account: S.lastAccount, date: mk === C.monthKey(C.today()) ? C.today() : mk + '-01', paidFromSavings: false, forOther: '', takeout: false, billId: b.id, source: 'bill' }; S.expenses.push(e); applyBal(e); }
+        else { const e = { id: uid(), amount: b.amount, cat: b.cat, note: b.name, account: billAcct(b, S.lastAccount), date: mk === C.monthKey(C.today()) ? C.today() : mk + '-01', paidFromSavings: false, forOther: '', takeout: false, billId: b.id, source: 'bill' }; S.expenses.push(e); applyBal(e); }
       }
       save(); render(); if (msg) toast(msg);
     },
     addBill() { billSheet(); },
+    nbMake(d) { const c = S.cats.find((x) => x.id === d.id); if (c) billSheet(null, { name: c.name, amount: budgetOf().amounts[c.id] || 0, cat: c.id, auto: true }); },
+    nbSkip(d) { S.dismissed['nb' + d.id] = true; save(); render(); toast('Okay. You log that one yourself.'); },
     editBill(d) { billSheet(d.id); },
     delBill(d) { S.bills = S.bills.filter((b) => b.id !== d.id); save(); closeSheet(); render(); },
     // household
@@ -2316,9 +2328,9 @@
     }
   };
 
-  function billSheet(id) {
-    const b = id ? S.bills.find((x) => x.id === id) : null;
-    openSheet(`<h2>${b ? 'Edit bill' : 'Add a bill'}</h2><form data-form="bill"><input type="hidden" name="id" value="${id || ''}"><label class="f">Name</label><input type="text" name="name" value="${esc(b ? b.name : '')}" required><label class="f">Amount</label><input type="text" inputmode="decimal" name="amount" value="${b ? b.amount : ''}" required><label class="f">Due day of the month</label><input type="number" name="day" min="1" max="31" value="${b && b.day ? b.day : ''}" placeholder="1 to 31"><label class="f">Type</label><select name="cat">${billCatOpts(b ? b.cat : '__new')}</select><p class="muted small">Pick Subscriptions for streaming, apps, and memberships. Its own bill type adds it to your monthly bills under its name.</p><label class="check mt8"><input type="checkbox" name="auto" ${b && b.auto ? 'checked' : ''}>Autopay: it comes out of my bank on its own</label><p class="muted small">The app checks it off for you every month on its due day, or on the 1st if it has none, so it counts as spent without logging it.</p><div class="btns"><button class="btn" type="button" data-act="closeSheet">Cancel</button><button class="btn primary" type="submit">Save</button></div>${b ? `<button class="mt btn danger" type="button" data-act="delBill" data-id="${b.id}">Delete bill</button>` : ''}</form>`);
+  function billSheet(id, pre) {
+    const b = id ? S.bills.find((x) => x.id === id) : null, v = b || pre || null;
+    openSheet(`<h2>${b ? 'Edit bill' : 'Add a bill'}</h2><form data-form="bill"><input type="hidden" name="id" value="${id || ''}"><label class="f">Name</label><input type="text" name="name" value="${esc(v ? v.name : '')}" required><label class="f">Amount</label><input type="text" inputmode="decimal" name="amount" value="${v ? v.amount : ''}" required><label class="f">Due day of the month</label><input type="number" name="day" min="1" max="31" value="${b && b.day ? b.day : ''}" placeholder="1 to 31"><label class="f">Type</label><select name="cat">${billCatOpts(v && v.cat ? v.cat : '__new')}</select><p class="muted small">Pick Subscriptions for streaming, apps, and memberships. Its own bill type adds it to your monthly bills under its name.</p><label class="check mt8"><input type="checkbox" name="auto" ${v && v.auto ? 'checked' : ''}>Autopay: it gets paid on its own</label><p class="muted small">The app checks it off for you every month on its due day, or on the 1st if it has none, so it counts as spent without logging it.</p><label class="f">Paid from</label><select name="account">${billAcctOpts(billAcct(v || {}, chkId()))}</select><p class="muted small">Pick the card if it autopays on a credit card, so the card balance goes up instead of checking going down.</p><div class="btns"><button class="btn" type="button" data-act="closeSheet">Cancel</button><button class="btn primary" type="submit">Save</button></div>${b ? `<button class="mt btn danger" type="button" data-act="delBill" data-id="${b.id}">Delete bill</button>` : ''}</form>`);
   }
   function acctSheet(id) {
     const a = id ? S.accounts.find((x) => x.id === id) : null;
@@ -2451,6 +2463,7 @@
     momStrict();
     overCarryOn();
     autoPayMahi();
+    billsTidy();
     loadLog();
     LO();
     try {
@@ -2468,7 +2481,7 @@
     if (S.persona === 'blank' || S.budgetNov2026) return;
     const amounts = { gas: 150, insurance: 200, flexpay: 53.66, dad: 136.82, phone: 54, gym: 25, haircut: 42, subs: 41.99, food: 240, amazon: 0 };
     ['school', 'summer'].forEach((m) => { Object.assign(S.budget[m].amounts, amounts); S.budget[m].foodWeek = 60; });
-    const bills = { Windscribe: 2, 'Google Photos': 2, Spotify: 12.99, 'Snapchat Premium': 5, Claude: 20, Phone: 54, Gym: 25, 'Flex pay': 53.66, 'Car insurance fund': 200 };
+    const bills = { Windscribe: 2, 'Google Photos': 2, Spotify: 12.99, 'Snapchat Premium': 5, Claude: 18, Phone: 54, Gym: 25, 'Flex pay': 53.66, 'Car insurance fund': 200 };
     S.bills.forEach((b) => { if (bills[b.name] !== undefined) b.amount = bills[b.name]; });
     S.budgetNov2026 = true; save();
     if (!fresh()) setTimeout(() => toast('Budget updated: $943.47 a month'), 600);
@@ -2517,6 +2530,37 @@
     if (S.overCarry && !S.overSince) S.overSince = C.weekStart(C.today());
     save();
     if (first && S.expenses.length) setTimeout(() => toast('Overspending now comes out of next week'), 1000);
+  }
+  // One time: a bill type you made twice (like a second Gym) is merged back into the original.
+  // For Mahi, every fixed cost he pays the same each month becomes an autopay bill, Snapchat autopays on the Quicksilver card,
+  // haircut is a bill he checks off himself, gas is logged by hand, and Mom payback is not planned twice.
+  function billsTidy() {
+    if (S.billsTidy) return;
+    S.cats.filter((c) => c.custom && c.kind === 'fixed').forEach((c) => {
+      const o = S.cats.find((x) => x !== c && !x.custom && x.kind === 'fixed' && x.name.trim().toLowerCase() === c.name.trim().toLowerCase());
+      if (!o) return;
+      S.bills.forEach((b) => { if (b.cat === c.id) b.cat = o.id; });
+      S.expenses.forEach((e) => { if (e.cat === c.id) e.cat = o.id; });
+      (S.rules || []).forEach((r) => { if (r.cat === c.id) r.cat = o.id; });
+      ['school', 'summer'].forEach((m) => { const a = S.budget[m].amounts; a[o.id] = Math.max(a[o.id] || 0, a[c.id] || 0); delete a[c.id]; });
+      S.cats = S.cats.filter((x) => x !== c);
+    });
+    if (S.persona !== 'blank') {
+      const cur = C.monthKey(C.today()), a = budgetOf().amounts;
+      [['insurance', 'Car insurance', true], ['flexpay', 'Flex pay', true], ['phone', 'Phone', true], ['gym', 'Gym', true], ['mompay', 'Mom payback', true], ['haircut', 'Haircut', false]].forEach(([cat, name, auto]) => {
+        if (!S.cats.some((c) => c.id === cat) || !(a[cat] > 0) || S.bills.some((b) => b.cat === cat)) return;
+        const b = { id: uid(), name, amount: C.round2(a[cat]), day: null, cat, added: C.today() };
+        if (auto) { b.auto = true; b.autoSince = cur; }
+        S.bills.push(b);
+      });
+      const card = S.accounts.find((x) => x.type === 'card' && /quicksilver/i.test(x.name || ''));
+      S.bills.filter((b) => /snap/i.test(b.name || '')).forEach((b) => { if (!b.auto) { b.auto = true; b.autoSince = cur; } if (card && !acctOk(b.account)) b.account = card.id; });
+      if ((a.mompay || 0) > 0) S.budget.school.savings.mom = 0;
+      S.dismissed.nbgas = true;
+      const ord = S.cats.map((c) => c.id); S.bills.sort((x, y) => ord.indexOf(x.cat) - ord.indexOf(y.cat));
+    }
+    S.billsTidy = true; save();
+    if (S.persona !== 'blank' && !fresh()) setTimeout(() => toast('Bills fixed: everything but gas and haircut pays itself'), 1200);
   }
   // One time: Mahi's fixed bills come out by autopay, so they count on their own from this month. Amazon Prime joins the subscriptions.
   function autoPayMahi() {
@@ -3301,6 +3345,8 @@
     const bp = {};
     S.expenses.filter((e) => e.billId && e.amount > 0 && DATE_RE.test(e.date || '')).forEach((e) => { const k = e.billId + '|' + C.monthKey(e.date); (bp[k] = bp[k] || []).push(e); });
     Object.keys(bp).filter((k) => bp[k].length > 1).forEach((k) => { const b = S.bills.find((x) => x.id === k.split('|')[0]), nm = b ? b.name : bp[k][0].note || 'A bill'; add('bill' + k, 'y', `${esc(nm)} was paid ${bp[k].length} times in ${C.monthName(k.split('|')[1])}. If you only paid once, delete the extra.`, 'Show them', 'chkFind', { q: '', c: bp[k][0].cat, f: k.split('|')[1] + '-01', t: k.split('|')[1] + '-' + pad(dim(k.split('|')[1])) }); });
+    // a bill paid from an account that was deleted
+    S.bills.forEach((b) => { if (b.account && !acctOk(b.account)) add('bacc' + b.id, 'y', `${esc(b.name)} is set to be paid from an account that was deleted, so it uses ${b.auto ? 'checking' : 'your last account'} instead.`, 'Fix it', 'editBill', { id: b.id }); });
     // paychecks logged twice
     const pc = {};
     (S.paychecks || []).forEach((x) => { const k = x.date + '|' + C.cents(x.amount); (pc[k] = pc[k] || []).push(x); });

@@ -111,12 +111,13 @@ u = await fresh({ persona: 'mahi', setupDone: true, setupV: 2, tourDone: true, l
 S = await saved();
 const autos = S.bills.filter((b) => b.auto).map((b) => b.cat).sort().join(',');
 check(S.bills.filter((b) => /prime/i.test(b.name)).length === 1 && S.bills.find((b) => /prime/i.test(b.name)).amount === 14.99, 'Amazon Prime added once at 14.99');
-check(autos === 'flexpay,gym,insurance,mompay,phone,subs,subs,subs,subs,subs,subs', 'fixed bills and subscriptions are autopay');
-check(S.budget.school.amounts.subs === 56.98, 'subscriptions budget includes Prime');
+check(autos === 'flexpay,gym,insurance,mompay,phone,subs,subs,subs,subs,subs', 'fixed bills and subscriptions are autopay');
+check(S.bills.some((b) => b.cat === 'haircut' && !b.auto), 'haircut is a bill you check off yourself');
+check(S.budget.school.amounts.subs === 52.98, 'subscriptions budget includes Prime');
 const nB = S.expenses.filter((e) => e.billId).length;
-check(nB === 11, 'every autopay bill counted this month (' + nB + ')');
+check(nB === 10, 'every autopay bill counted this month (' + nB + ')');
 await nav(u); await sleep(900); S = await saved();
-check(S.expenses.filter((e) => e.billId).length === 11 && S.bills.filter((b) => /prime/i.test(b.name)).length === 1, 'reopening adds nothing twice');
+check(S.expenses.filter((e) => e.billId).length === 10 && S.bills.filter((b) => /prime/i.test(b.name)).length === 1, 'reopening adds nothing twice');
 await click('[data-act=tab][data-t=more]'); await click('[data-act=openMore][data-v=check]'); check(/Everything checks out/.test(await text()), 'Check my numbers finds nothing wrong');
 // Help explains it
 await click('[data-act=tab][data-t=more]'); await click('[data-act=openMore][data-v=guide]');
@@ -124,4 +125,50 @@ tx = await text(); check(/How your month adds up/.test(tx) && /Autopay bills/.te
 // Blank setup gets no autopay by itself
 await fresh(base({}));
 S = await saved(); check(!S.bills.some((b) => b.auto) && !S.bills.some((b) => /prime/i.test(b.name)) && !S.autoPayInit, 'blank setup is untouched');
+// Autopay on a credit card: the card owes more, checking is untouched
+const card = { id: 'qs', name: 'Quicksilver', last4: '', type: 'card', balance: 100 };
+await fresh(base({ accounts: chk(500).concat([card]), bills: [{ id: 'sn', name: 'Snapchat', amount: 5, day: null, cat: 'subs', auto: true, autoSince: cur, account: 'qs' }] }));
+S = await saved(); be = billExp(S, 'sn');
+check(be.length === 1 && be[0].account === 'qs', 'card autopay is logged on the card');
+check(S.accounts[0].balance === 500 && S.accounts[1].balance === 105, 'card balance goes up, checking stays the same');
+await click('[data-act=tab][data-t=more]'); await click('[data-act=openMore][data-v=bills]');
+check(/on Quicksilver/.test(await text()), 'bills list says which card');
+await click('[data-act=editBill][data-id=sn]'); check(await ev(`document.querySelector('#sheet select[name=account]').value`) === 'qs', 'edit shows the card picked');
+await setVal('#sheet select[name=account]', 'chk'); await click('#sheet button[type=submit]');
+S = await saved(); check(S.bills[0].account === 'chk', 'paid from can be changed');
+// A bill pointing at a deleted card falls back to checking and is flagged
+await fresh(base({ bills: [{ id: 'sn', name: 'Snapchat', amount: 5, day: null, cat: 'subs', auto: true, autoSince: cur, account: 'gone' }] }));
+S = await saved(); check(billExp(S, 'sn')[0].account === 'chk', 'missing card falls back to checking');
+await click('[data-act=tab][data-t=more]'); await click('[data-act=openMore][data-v=check]'); check(/account that was deleted/.test(await text()), 'Check my numbers points it out');
+
+// Budget items with no bill can be made a bill in one tap, or skipped
+const bud2 = { school: { amounts: { gas: 150, phone: 54 }, foodWeek: 50, income: 1300, savings: {} }, summer: { amounts: {}, foodWeek: 0, pay: 0, freq: 'biweekly', savings: {} } };
+await fresh(base({ budget: bud2, bills: [] }));
+await click('[data-act=tab][data-t=more]'); await click('[data-act=openMore][data-v=bills]');
+tx = await text(); check(/not a bill yet/.test(tx) && /Gas/.test(tx), 'lists budget items with no bill');
+await click('[data-act=nbSkip][data-id=gas]');
+await click('[data-act=nbMake][data-id=phone]');
+check(await ev(`document.querySelector('#sheet input[name=amount]').value`) === '54' && await ev(`document.querySelector('#sheet input[name=auto]').checked`), 'make it a bill fills in the amount with Autopay ticked');
+await click('#sheet button[type=submit]');
+S = await saved(); const ph = S.bills.find((b) => b.cat === 'phone');
+check(ph && ph.auto && billExp(S, ph.id).length === 1 && S.dismissed.nbgas, 'phone is now an autopay bill and gas is left to log');
+check(!/not a bill yet/.test(await text()), 'nothing left in that list');
+
+// One time tidy for Mahi: duplicate Gym merged, missing bills added, Snapchat on the card
+const dupState = { persona: 'mahi', setupDone: true, setupV: 2, tourDone: true, logSeen: 999, lastBackup: today, autoPayInit: true, momStrict: true, budgetNov2026: true, noDadPay: true, poolSpend: true, spendTypes: true, overCarryInit: true,
+  accounts: chk(500).concat([card]),
+  cats: [{ id: 'gas', name: 'Gas', kind: 'fixed' }, { id: 'insurance', name: 'Car insurance', kind: 'fixed' }, { id: 'phone', name: 'Phone', kind: 'fixed' }, { id: 'gym', name: 'Gym', kind: 'fixed' }, { id: 'haircut', name: 'Haircut', kind: 'fixed' }, { id: 'mompay', name: 'Mom payback', kind: 'fixed' }, { id: 'subs', name: 'Subscriptions', kind: 'fixed' }, { id: 'g2', name: 'Gym', kind: 'fixed', custom: true }, { id: 'food', name: 'Food', kind: 'flex' }, { id: 'other', name: 'Other', kind: 'flex' }],
+  budget: { school: { amounts: { gas: 150, insurance: 200, phone: 54, gym: 0, haircut: 42, mompay: 150, subs: 5, g2: 25 }, foodWeek: 60, income: 1300, savings: { mom: 150, gen: 0 } }, summer: { amounts: { gym: 25, g2: 25 }, foodWeek: 60, pay: 0, freq: 'biweekly', savings: { mom: 0 } } },
+  bills: [{ id: 'gy', name: 'Gym', amount: 25, day: null, cat: 'g2', auto: true, autoSince: cur }, { id: 'sn', name: 'Snapchat', amount: 5, day: null, cat: 'subs' }],
+  expenses: [X('m', day(0), 5)] };
+u = await fresh(dupState);
+S = await saved();
+check(!S.cats.some((c) => c.id === 'g2') && S.bills.find((b) => b.id === 'gy').cat === 'gym' && S.budget.school.amounts.gym === 25 && S.budget.summer.amounts.gym === 25 && !('g2' in S.budget.school.amounts), 'duplicate Gym merged into the real one');
+const byCat = (c) => S.bills.filter((b) => b.cat === c);
+check(['insurance', 'phone', 'mompay'].every((c) => byCat(c).length === 1 && byCat(c)[0].auto) && byCat('haircut').length === 1 && !byCat('haircut')[0].auto && !byCat('gas').length, 'missing bills added: autopay ones, haircut by hand, no gas bill');
+const sn = S.bills.find((b) => b.id === 'sn'); check(sn.auto && sn.account === 'qs' && billExp(S, 'sn')[0].account === 'qs', 'Snapchat autopays on Quicksilver');
+check(S.budget.school.savings.mom === 0, 'Mom payback is not planned twice');
+await nav(u); await sleep(900); const S2 = await saved();
+check(S2.bills.length === S.bills.length && S2.expenses.length === S.expenses.length, 'running again changes nothing');
+await click('[data-act=tab][data-t=more]'); await click('[data-act=openMore][data-v=bills]'); check(!/not a bill yet/.test(await text()), 'Mahi has nothing left without a bill');
 finish();

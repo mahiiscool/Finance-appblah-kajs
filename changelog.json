@@ -1,5 +1,34 @@
 [
   {
+    "v": 49,
+    "date": "2026-12-01",
+    "title": "Autopay on a card, and bills that set themselves up",
+    "items": [
+      {
+        "type": "new",
+        "text": "Bills have a Paid from choice. If a bill autopays on a credit card, pick the card so the card balance goes up instead of checking going down."
+      },
+      {
+        "type": "new",
+        "text": "Recurring bills now lists anything in your budget that has no bill yet. Tap Make it a bill to add it with Autopay ticked, or Not a bill for things you log yourself, like gas."
+      },
+      {
+        "type": "fix",
+        "text": "If a bill type got made twice (like two Gyms), they are merged back into one."
+      },
+      {
+        "type": "change",
+        "who": "mahi",
+        "text": "Car insurance, flex pay, phone, gym, and Mom payback are back as autopay bills. Snapchat autopays on your Quicksilver card. Haircut is a bill you check off when you get one. Gas is the only thing left to log besides your weekly money."
+      },
+      {
+        "type": "fix",
+        "who": "mahi",
+        "text": "Mom payback was planned twice, as a bill and as savings. Now it is just the bill."
+      }
+    ]
+  },
+  {
     "v": 48,
     "date": "2026-12-01",
     "title": "Autopay bills and what you really saved",
