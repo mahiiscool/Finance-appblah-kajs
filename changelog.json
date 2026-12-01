@@ -1,5 +1,20 @@
 [
   {
+    "v": 44,
+    "date": "2026-12-01",
+    "title": "Shuffle themes",
+    "items": [
+      {
+        "type": "new",
+        "text": "Three new theme choices in Settings: Shuffle all, Shuffle light, and Shuffle dark. Pick one and the app wears a different theme every time you open it, and never the same one twice in a row."
+      },
+      {
+        "type": "new",
+        "text": "Coming back to the app after 5 minutes or more away counts as opening it, so you get a fresh look then too. Settings shows which theme you got this time."
+      }
+    ]
+  },
+  {
     "v": 43,
     "date": "2026-11-29",
     "title": "Gas fill ups",

@@ -966,7 +966,7 @@
     ['Updates', 'The app looks for a new version by itself whenever you open it. When one is ready, it asks if you want to update. Tap Update, or Not now to wait. Your data is not touched. You can also check by hand in Settings.', [['Open Settings', 'settings', {}]]],
     ['Customize Home', 'Tap Customize this screen at the bottom of Home, or open it from More or Settings. Use the check box to show or hide a card, and Up and Down to move it. Put it back to the default order any time. It is saved in your backup.', [['Customize Home', 'openMore', { v: 'homeEdit' }]]],
     ['Gas fill ups', 'The Gas card on Home shows your last fill up and how many days ago it was. Tap Every fill up to see each one with the date you got gas, how long after the one before, and when you added the entry. Tap any of them to fix it. Entries from before this update do not have an added time.', [['Every fill up', 'openMore', { v: 'gas' }]]],
-    ['Look and feel', 'In Settings you can pick a theme, a font, and the text size. They only change this phone, never your data.', [['Open Settings', 'settings', {}]]],
+    ['Look and feel', 'In Settings you can pick a theme, a font, and the text size. Pick Shuffle all, Shuffle light, or Shuffle dark to get a different theme every time you open the app. They only change this phone, never your data.', [['Open Settings', 'settings', {}]]],
     ['Extras', 'Settings has an Extras card with optional tools you can switch on. Oil top offs reminds you to check the oil on a schedule you choose, logs each time you add some, and graphs how fast your car uses it. It works for any car, in quarts or liters, miles or kilometers. It shows up in More once it is on, and it is included in your backup.', [['Open Settings', 'settings', {}]]],
     ['Back up', 'Your data only lives on this phone. Back up every week and save the file somewhere safe, like iCloud Drive or Google Drive. On a new phone, set the app up, then go to Settings and tap Restore backup.', [['Back up now', 'exportBackup', {}]]],
     ['Can I afford this?', 'Type a price and it shows how it would hit this week and this month before you buy. It is in More, and at the bottom of Home.', [['Try it', 'openMore', { v: 'afford' }]]]
@@ -1344,7 +1344,7 @@
       card('Extras', `<p class="muted small">Optional tools. Turn on only what you want. Turning one off hides it and keeps your entries.</p>` + EXTRAS.map((x) => `<label class="item row check"><input type="checkbox" data-act="toggleExtra" data-id="${x[0]}" ${extraOn(x[0]) ? 'checked' : ''}><span><span class="t">${x[1]}</span><br><span class="muted small">${x[2]}</span></span></label>`).join('')) +
       card('Home screen', '<p class="muted small">Pick which cards show on Home and in what order.</p><button class="btn" data-act="openMore" data-v="homeEdit">Customize Home</button>') +
       card('Font', `<div class="chips">${FONTS.map((f) => `<label class="${getFont() === f[0] ? 'on' : ''}"><button type="button" class="tbtn fb-${f[0]}" data-act="setFont" data-v="${f[0]}">${f[1]}</button></label>`).join('')}</div><p class="muted small mt8">Uses fonts already on your phone, so they can look a little different on iPhone and Android. Only changes this phone.</p>`) +
-      card('Theme', `<div class="chips">${THEMES.map((t) => `<label class="${getTheme() === t[0] ? 'on' : ''}"><button type="button" class="tbtn" data-act="setTheme" data-v="${t[0]}"><span class="dot d-${t[0]}"></span>${t[1]}</button></label>`).join('')}</div>`) +
+      card('Theme', `<div class="chips">${THEMES.map((t) => `<label class="${getTheme() === t[0] ? 'on' : ''}"><button type="button" class="tbtn" data-act="setTheme" data-v="${t[0]}"><span class="dot d-${t[0]}"></span>${t[1]}</button></label>`).join('')}</div>${SHUFFLE[getTheme()] ? `<p class="muted small mt8">A new look every time you open the app. Right now: ${(THEMES.find((x) => x[0] === shownTheme) || ['', 'Auto'])[1]}.</p>` : ''}`) +
       card('App updates', `<p class="muted small">The app also looks for updates by itself when you open it. This pulls the newest version from GitHub. Your data is not touched.</p><button class="btn" data-act="updateApp">Check for updates</button>`) +
       card('Text size', `<input type="range" id="uiscale" class="slider" min="70" max="130" step="5" value="${Math.round(getScale() * 100)}"><div class="row muted small"><span>Smaller</span><span id="uiscaleval">${Math.round(getScale() * 100)}%</span><span>Larger</span></div><button class="btn small mt" data-act="resetScale">Reset to 100%</button>`) +
       card('Lock', V.isAuto() ? `<p class="muted">No lock is on. Anyone holding your unlocked phone can open this app.</p><div class="btns"><button class="btn primary" data-act="setPinNow">Set a PIN</button></div>` : `<p class="muted">Locks after 5 minutes in the background.</p><div class="btns"><button class="btn" data-act="lockNow">Lock now</button><button class="btn" data-act="changePass">Change PIN</button></div><button class="btn mt" data-act="removePin">Remove PIN, no lock</button><div id="facebox"></div>`) +
@@ -2370,10 +2370,21 @@
     const o = $('#uiscaleval'); if (o) o.textContent = Math.round(v * 100) + '%';
   });
   actions.resetScale = () => { setScale(1); const r = $('#uiscale'); if (r) r.value = 100; const o = $('#uiscaleval'); if (o) o.textContent = '100%'; };
-  const THEMES = [['auto', 'Auto', '#5b9bff'], ['midnight', 'Midnight', '#5b9bff'], ['black', 'Black', '#111'], ['light', 'Light', '#2563eb'], ['paper', 'Paper', '#b45309'], ['mint', 'Mint', '#059669'], ['forest', 'Forest', '#34d399'], ['ocean', 'Ocean', '#22d3ee'], ['grape', 'Grape', '#a78bfa'], ['rose', 'Rose', '#fb7185'], ['sunset', 'Sunset', '#fb923c']];
+  const THEMES = [['auto', 'Auto', '#5b9bff'], ['shuffle', 'Shuffle all', ''], ['shufflelight', 'Shuffle light', ''], ['shuffledark', 'Shuffle dark', ''], ['midnight', 'Midnight', '#5b9bff'], ['black', 'Black', '#111'], ['light', 'Light', '#2563eb'], ['paper', 'Paper', '#b45309'], ['mint', 'Mint', '#059669'], ['forest', 'Forest', '#34d399'], ['ocean', 'Ocean', '#22d3ee'], ['grape', 'Grape', '#a78bfa'], ['rose', 'Rose', '#fb7185'], ['sunset', 'Sunset', '#fb923c']];
   const BARS = { midnight: '#0a1120', black: '#000000', light: '#eef2fa', paper: '#f6f1e7', mint: '#eaf7f1', forest: '#07140e', ocean: '#06141a', grape: '#120b1f', rose: '#1a0b12', sunset: '#1a0f08' };
   function getTheme() { try { const t = localStorage.getItem('moneytheme'); return THEMES.some((x) => x[0] === t) ? t : 'auto'; } catch (e) { return 'auto'; } }
-  function applyTheme(t) {
+  // Shuffle themes pick a new look each time the app opens, never the same one twice in a row.
+  const SHUFFLE = { shuffle: ['midnight', 'black', 'light', 'paper', 'mint', 'forest', 'ocean', 'grape', 'rose', 'sunset'], shufflelight: ['light', 'paper', 'mint'], shuffledark: ['midnight', 'black', 'forest', 'ocean', 'grape', 'rose', 'sunset'] };
+  function rollTheme(mode) {
+    const pool = SHUFFLE[mode]; let last = ''; try { last = localStorage.getItem('moneythemelast') || ''; } catch (e) {}
+    const opts = pool.length > 1 ? pool.filter((x) => x !== last) : pool;
+    const pick = opts[Math.floor(Math.random() * opts.length)];
+    try { localStorage.setItem('moneythemelast', pick); } catch (e) {}
+    return pick;
+  }
+  let shownTheme = '';
+  function applyTheme(t, reroll) {
+    if (SHUFFLE[t]) { if (reroll || !SHUFFLE[t].includes(shownTheme)) shownTheme = rollTheme(t); t = shownTheme; } else shownTheme = t;
     const h = document.documentElement;
     if (t === 'auto') h.removeAttribute('data-theme'); else h.setAttribute('data-theme', t);
     const light = ['light', 'paper', 'mint'].includes(t);
@@ -2438,8 +2449,10 @@
   function getFont() { try { const f = localStorage.getItem('moneyfont'); return FONTS.some((x) => x[0] === f) ? f : 'default'; } catch (e) { return 'default'; } }
   function applyFont(f) { const h = document.documentElement; if (f === 'default') h.removeAttribute('data-font'); else h.setAttribute('data-font', f); }
   actions.setFont = (d) => { try { localStorage.setItem('moneyfont', d.v); } catch (e) {} applyFont(d.v); render(); };
-  actions.setTheme = (d) => { try { localStorage.setItem('moneytheme', d.v); } catch (e) {} applyTheme(d.v); render(); };
-  applyTheme(getTheme());
+  actions.setTheme = (d) => { try { localStorage.setItem('moneytheme', d.v); } catch (e) {} applyTheme(d.v, true); render(); };
+  applyTheme(getTheme(), true);
+  // Coming back after 5 minutes away counts as opening the app again, so a shuffle theme rolls a new look.
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && hiddenAt && Date.now() - hiddenAt > MIN5 && SHUFFLE[getTheme()]) applyTheme(getTheme(), true); });
   applyFont(getFont());
   applyScale(getScale());
 

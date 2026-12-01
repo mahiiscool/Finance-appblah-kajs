@@ -114,6 +114,9 @@ html[data-theme=mint]{--g:#059669;--y:#d97706;--r:#dc2626}
 .dot.d-grape{background:#a78bfa}
 .dot.d-rose{background:#fb7185}
 .dot.d-sunset{background:#fb923c}
+.dot.d-shuffle{background:conic-gradient(#5b9bff,#34d399,#fbbf24,#fb7185,#a78bfa,#5b9bff)}
+.dot.d-shufflelight{background:conic-gradient(#2563eb,#b45309,#059669,#2563eb);box-shadow:inset 0 0 0 2px #fff}
+.dot.d-shuffledark{background:conic-gradient(#22d3ee,#a78bfa,#fb7185,#fb923c,#22d3ee);box-shadow:inset 0 0 0 2px #000}
 .mt8{margin-top:8px}.mt12{margin-top:12px}.mt14{margin-top:14px}.mb14{margin-bottom:14px}.mb16{margin-bottom:16px}.tc{text-align:center}.dim{opacity:.5}.w120{max-width:120px}.m0{margin:0}.g8{gap:8px}.f1{flex:1}.ptr{cursor:pointer}
 
 /* Add button in the middle of the tab bar */
