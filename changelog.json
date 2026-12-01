@@ -1,5 +1,32 @@
 [
   {
+    "v": 51,
+    "date": "2026-12-01",
+    "title": "Less digging: the app asks you",
+    "items": [
+      {
+        "type": "new",
+        "text": "Home now asks about each bill once: does it come out by itself? Tap Yes, autopay and it checks itself off every month. If you use a credit card, it asks which account it comes out of. No more hunting for the Autopay box."
+      },
+      {
+        "type": "new",
+        "text": "If your budget has a monthly amount with no bill behind it, Home asks if it is autopay and sets it up in one tap."
+      },
+      {
+        "type": "new",
+        "text": "A bill past due now has a Paid it button right on Home, so you do not have to open Recurring bills."
+      },
+      {
+        "type": "new",
+        "text": "Before your first paycheck, Home asks when payday is and reminds you that day to log it. Quick setup asks for it too."
+      },
+      {
+        "type": "change",
+        "text": "Bills you add in Quick setup start with Autopay ticked, since most fixed bills come out by themselves."
+      }
+    ]
+  },
+  {
     "v": 50,
     "date": "2026-12-01",
     "title": "Clearer weekly money in setup",

@@ -145,13 +145,12 @@ await click('[data-act=tab][data-t=more]'); await click('[data-act=openMore][dat
 const bud2 = { school: { amounts: { gas: 150, phone: 54 }, foodWeek: 50, income: 1300, savings: {} }, summer: { amounts: {}, foodWeek: 0, pay: 0, freq: 'biweekly', savings: {} } };
 await fresh(base({ budget: bud2, bills: [] }));
 await click('[data-act=tab][data-t=more]'); await click('[data-act=openMore][data-v=bills]');
-tx = await text(); check(/not a bill yet/.test(tx) && /Gas/.test(tx), 'lists budget items with no bill');
-await click('[data-act=nbSkip][data-id=gas]');
+tx = await text(); check(/not a bill yet/.test(tx) && !(await ev(`!!document.querySelector('[data-act=nbSkip][data-id=gas]')`)), 'lists budget items with no bill, never gas');
 await click('[data-act=nbMake][data-id=phone]');
 check(await ev(`document.querySelector('#sheet input[name=amount]').value`) === '54' && await ev(`document.querySelector('#sheet input[name=auto]').checked`), 'make it a bill fills in the amount with Autopay ticked');
 await click('#sheet button[type=submit]');
 S = await saved(); const ph = S.bills.find((b) => b.cat === 'phone');
-check(ph && ph.auto && billExp(S, ph.id).length === 1 && S.dismissed.nbgas, 'phone is now an autopay bill and gas is left to log');
+check(ph && ph.auto && billExp(S, ph.id).length === 1, 'phone is now an autopay bill');
 check(!/not a bill yet/.test(await text()), 'nothing left in that list');
 
 // One time tidy for Mahi: duplicate Gym merged, missing bills added, Snapchat on the card
