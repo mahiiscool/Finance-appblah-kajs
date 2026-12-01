@@ -1,5 +1,40 @@
 [
   {
+    "v": 45,
+    "date": "2026-12-01",
+    "title": "Wishlist, yearly costs, trip mode, and more",
+    "items": [
+      {
+        "type": "new",
+        "text": "Trip mode. Set the trip dates and a budget in More, Trip mode. During the trip, Home shows how much you can spend today, new purchases count as trip spending from your trip fund, and you get a recap when you get back."
+      },
+      {
+        "type": "new",
+        "text": "Wishlist. Add something you want with its price and how long to wait. When the wait is over, the app asks if you still want it, shows if it fits this week or how long it takes to save for it, and adds up the money you skipped spending."
+      },
+      {
+        "type": "new",
+        "text": "Yearly costs. Add bills that come once a year, like registration or a membership. The app tells you how much to set aside each month, reminds you before it is due, and moves it to next year once you pay."
+      },
+      {
+        "type": "new",
+        "text": "Spending trends in More. See each month as a bar for all spending or one category, over 6 or 12 months, and which categories are going up or down lately."
+      },
+      {
+        "type": "change",
+        "text": "Search got better. In Budget, History you can now pick your own dates, the smallest and biggest amount, and sort by newest, oldest, or biggest. It also shows the total by category. Search spending is in More too."
+      },
+      {
+        "type": "new",
+        "text": "Help now explains how your data is kept safe: where it lives, the lock and encryption, backups, and when the app uses the internet."
+      },
+      {
+        "type": "new",
+        "text": "After an update, Home shows a small card so you know something new is waiting in What's new."
+      }
+    ]
+  },
+  {
     "v": 44,
     "date": "2026-12-01",
     "title": "Shuffle themes",

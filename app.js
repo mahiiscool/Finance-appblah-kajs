@@ -37,7 +37,7 @@
   function defaultState() {
     const amounts = { gas: 150, insurance: 200, flexpay: 53.66, dad: 136.82, phone: 54, gym: 25, haircut: 42, subs: 41.99, food: 0, fun: 0, shop: 0, amazon: 0, other: 0 };
     return {
-      v: 1, persona: 'mahi', mode: 'school', extras: {}, oil: { cars: [], logs: [] }, homeLayout: null,
+      v: 1, persona: 'mahi', mode: 'school', extras: {}, oil: { cars: [], logs: [] }, homeLayout: null, wish: [], yearly: [], trips: [],
       cats: [
         { id: 'gas', name: 'Gas', kind: 'fixed' }, { id: 'insurance', name: 'Car insurance', kind: 'fixed' },
         { id: 'flexpay', name: 'Flex pay', kind: 'fixed' }, { id: 'dad', name: "Dad's payment", kind: 'fixed' },
@@ -105,7 +105,7 @@
   }
 
   // Switching to a blank budget keeps everything you logged. Only the budget, bills, preloaded rules, and goal targets start over.
-  const KEEP = ['expenses', 'ious', 'accounts', 'paychecks', 'transfers', 'covers', 'pulled', 'incomeFix', 'leftover', 'lastBackup', 'lastImport', 'csvMap', 'setupDone', 'paySource', 'lastAccount', 'dismissed', 'tourDone', 'logSeen', 'autoBal', 'balSince', 'balCheck', 'poolSpend', 'spendTypes', 'overCarryInit', 'overCarry', 'overSince', 'rollover', 'rollSince', 'overSettle', 'shortFromSav', 'extras', 'oil', 'homeLayout'];
+  const KEEP = ['expenses', 'ious', 'accounts', 'paychecks', 'transfers', 'covers', 'pulled', 'incomeFix', 'leftover', 'lastBackup', 'lastImport', 'csvMap', 'setupDone', 'paySource', 'lastAccount', 'dismissed', 'tourDone', 'logSeen', 'autoBal', 'balSince', 'balCheck', 'poolSpend', 'spendTypes', 'overCarryInit', 'overCarry', 'overSince', 'rollover', 'rollSince', 'overSettle', 'shortFromSav', 'extras', 'oil', 'homeLayout', 'wish', 'yearly', 'trips'];
   function blankKeep(old) {
     const s = blankState(), pre = defaultState().rules.map((r) => r.match + '|' + r.cat);
     KEEP.forEach((k) => { if (old[k] !== undefined) s[k] = old[k]; });
@@ -129,9 +129,9 @@
   // ---------- data helpers ----------
   const budgetOf = (m) => S.budget[m || S.mode];
   const catName = (id) => { if (id === '__hh') return 'Household (ignored)'; const c = S.cats.find((x) => x.id === id); return c ? c.name : 'Other'; };
-  const counted = (e) => !e.paidFromSavings && !e.forOther && !e.household && !e.fromFund && !e.fromTrip;
+  const counted = (e) => !e.paidFromSavings && !e.forOther && !e.household && !e.fromFund && !e.fromTrip && !e.fromYearly;
   // A refund goes back where the purchase came from: savings, the trip fund, the insurance fund, or someone else.
-  const refundFlags = (e) => ({ paidFromSavings: !!e.paidFromSavings, fromTrip: !!e.fromTrip, fromFund: !!e.fromFund, household: !!e.household, forOther: e.forOther || '' });
+  const refundFlags = (e) => ({ paidFromSavings: !!e.paidFromSavings, fromTrip: !!e.fromTrip, fromFund: !!e.fromFund, household: !!e.household, forOther: e.forOther || '', fromYearly: e.fromYearly || '' });
   // A return on something bought for someone else lowers what they owe you. Returns text for the toast.
   function iouRefund(e, amount) {
     const i = e.forOther ? S.ious.find((x) => x.expenseId === e.id && !x.settled) : null; if (!i) return '';
@@ -328,7 +328,7 @@
     const before = lo.start.slice(0, 4) === yr ? lo.before || 0 : 0;
     // One time purchases paid from savings take money back out of what you saved.
     const from = (lo.start > yr + '-01' ? lo.start : yr + '-01') + '-01';
-    const spent = C.round2(sum(S.expenses.filter((e) => (e.paidFromSavings || e.fromTrip) && !e.household && e.date >= from && e.date.slice(0, 4) === yr), (e) => e.amount));
+    const spent = C.round2(sum(S.expenses.filter((e) => (e.paidFromSavings || e.fromTrip || e.fromYearly) && !e.household && e.date >= from && e.date.slice(0, 4) === yr), (e) => e.amount));
     return { total: C.round2(before + sum(months, (m) => m.v) - spent), months, before, spent };
   }
   function savingsCard() {
@@ -367,7 +367,7 @@
   }
   // Every gas purchase, including ones that do not count toward your own totals.
   const gasAll = () => S.expenses.filter((e) => e.cat === 'gas' && e.amount > 0).sort((a, c) => (a.date < c.date ? 1 : a.date > c.date ? -1 : (c.addedAt || '') < (a.addedAt || '') ? -1 : 1));
-  const gasWhy = (e) => (e.forOther ? 'Bought for ' + esc(e.forOther) : e.household ? 'Household' : e.paidFromSavings ? 'Paid from savings' : e.fromTrip ? 'Trip spending' : e.fromFund ? 'Insurance fund' : '');
+  const gasWhy = (e) => (e.forOther ? 'Bought for ' + esc(e.forOther) : e.household ? 'Household' : e.paidFromSavings ? 'Paid from savings' : e.fromTrip ? 'Trip spending' : e.fromFund ? 'Insurance fund' : e.fromYearly ? 'Yearly cost' : '');
   function GasView() {
     const f = gasFills(), all = gasAll(), t = C.today(), mk = C.monthKey(t);
     let h = back() + '<h1 class="title">Gas fill ups</h1><div class="sub">Every time you got gas, newest first</div>';
@@ -591,6 +591,8 @@
     const lb = S.lastBackup;
     if ((S.expenses.length || S.setupDone) && (!lb || C.daysBetween(lb, t) >= 7)) add('bk', lb ? `It has been ${C.daysBetween(lb, t)} days since your last backup. Your data only lives on this phone, so save a backup somewhere safe, like iCloud Drive or Google Drive.` : 'You have not backed up yet. Your data only lives on this phone, so save a backup somewhere safe, like iCloud Drive or Google Drive.', 'exportBackup', 'Back up now', {}, lb ? 'y' : 'r');
     oilTodo(add);
+    yearlyTodo(add);
+    wishTodo(add);
     // subscriptions to look over
     const sd = subsDue();
     if (sd.length) add('subs' + mk, `${sd.length} subscription${sd.length === 1 ? '' : 's'} to look over: ${esc(sd.slice(0, 3).map((x) => x.name).join(', '))}${sd.length > 3 ? ' and more' : ''}. Still using ${sd.length === 1 ? 'it' : 'them'}?`, 'openMore', 'Review', { v: 'bills' });
@@ -644,8 +646,9 @@
     return card('To do', items.map((x) => `<div class="item"><p class="${x.cls || ''}">${x.text}</p><div class="btns"><button class="btn small primary" data-act="${x.act}" ${Object.entries(x.data).map(([k, v]) => `data-${k}="${esc(String(v))}"`).join(' ')}>${x.btn}</button>${x.skip ? `<button class="btn small" data-act="todoSkip" data-k="${esc(x.k)}">${x.skip}</button>` : ''}<button class="btn small" data-act="todoLater" data-k="${esc(x.k)}">Later</button></div></div>`).join(''));
   }
   // ---------- Home layout: which cards show on Home, and in what order ----------
-  const HOME_DEFAULT = ['week', 'gas', 'todo', 'oil', 'sunday', 'setup', 'cardwarn', 'recent', 'bills', 'savings', 'owed', 'nextbill', 'streak', 'links'];
+  const HOME_DEFAULT = ['trip', 'week', 'gas', 'todo', 'oil', 'sunday', 'setup', 'cardwarn', 'recent', 'bills', 'savings', 'owed', 'nextbill', 'streak', 'links'];
   const HOME_NAMES = {
+    trip: ['Trip mode', 'Shows before and during a trip, and a recap after'],
     week: ['Spending money this week', 'The ring and what you have left to spend'],
     gas: ['Gas this month', 'Fill ups and your gas budget'],
     todo: ['To do reminders', 'Paychecks, bills, backups, and other things that need you'],
@@ -665,7 +668,12 @@
   function homeLayout() {
     const L = S && S.homeLayout && typeof S.homeLayout === 'object' ? S.homeLayout : {}, seen = new Set(), order = [];
     (Array.isArray(L.order) ? L.order : []).forEach((id) => { if (HOME_DEFAULT.includes(id) && !seen.has(id)) { seen.add(id); order.push(id); } });
-    HOME_DEFAULT.forEach((id) => { if (!seen.has(id)) order.push(id); });
+    // A card added by an update goes where it sits in the default order, right after the card before it.
+    HOME_DEFAULT.forEach((id, i) => {
+      if (seen.has(id)) return;
+      let at = 0; for (let j = i - 1; j >= 0; j--) { const k = order.indexOf(HOME_DEFAULT[j]); if (k >= 0) { at = k + 1; break; } }
+      order.splice(at, 0, id); seen.add(id);
+    });
     const hidden = new Set((Array.isArray(L.hidden) ? L.hidden : []).filter((id) => HOME_DEFAULT.includes(id)));
     return { order, hidden };
   }
@@ -676,7 +684,9 @@
     const t = C.today(), mk = C.monthKey(t), b = budgetOf();
     let h = `<div class="head"><h1 class="title">Home</h1><div class="row g8"><button class="helpbtn" data-act="openMore" data-v="guide" aria-label="Help: how to use this app"><span class="q">?</span>Help</button><button class="icon-btn" data-act="settings" aria-label="Settings">${ICON.gear}</button></div></div><div class="sub">${C.longDate(t)}${mahi() || S.mode === 'summer' ? ', ' + (S.mode === 'school' ? 'school year' : 'summer') + ' budget' : ''}</div>`;
     const ws = C.weekStart(t);
+    h += newsCard();
     const sec = {
+      trip: () => tripHomeCard(),
       week: () => {
         let h = '';
       h += card('Spending money this week', weekHero(ws, true) + '<div class="btns"><button class="btn primary" data-act="add">Log spending</button><button class="btn" data-act="paycheck">I got paid</button></div>' + weekBreakdown(ws) + '<button class="mt8 btn small" data-act="weekDetail">See this week\'s purchases</button>');
@@ -841,7 +851,8 @@
     const hh = sum(S.expenses.filter((e) => e.household && C.monthKey(e.date) === mk), (e) => e.amount);
     const fu = sum(S.expenses.filter((e) => e.fromFund && C.monthKey(e.date) === mk), (e) => e.amount);
     const ft = sum(S.expenses.filter((e) => e.fromTrip && C.monthKey(e.date) === mk), (e) => e.amount);
-    if (fs || fo || hh || fu || ft) h += card('Not counted', `${ft ? `<div class="row"><span>Trip, paid from the trip fund</span><b>${fm(ft)}</b></div>` : ''}${fu ? `<div class="row"><span>Insurance bill, paid from the fund</span><b>${fm(fu)}</b></div>` : ''}${hh ? `<div class="row"><span>Household, ignored</span><b>${fm(hh)}</b></div>` : ''}${fs ? `<div class="row"><span>Paid from savings</span><b>${fm(fs)}</b></div>` : ''}${fo ? `<div class="row"><span>Bought for others</span><b>${fm(fo)}</b></div>` : ''}`);
+    const fy = sum(S.expenses.filter((e) => e.fromYearly && C.monthKey(e.date) === mk), (e) => e.amount);
+    if (fs || fo || hh || fu || ft || fy) h += card('Not counted', `${fy ? `<div class="row"><span>Yearly costs, from what you set aside</span><b>${fm(fy)}</b></div>` : ''}${ft ? `<div class="row"><span>Trip, paid from the trip fund</span><b>${fm(ft)}</b></div>` : ''}${fu ? `<div class="row"><span>Insurance bill, paid from the fund</span><b>${fm(fu)}</b></div>` : ''}${hh ? `<div class="row"><span>Household, ignored</span><b>${fm(hh)}</b></div>` : ''}${fs ? `<div class="row"><span>Paid from savings</span><b>${fm(fs)}</b></div>` : ''}${fo ? `<div class="row"><span>Bought for others</span><b>${fm(fo)}</b></div>` : ''}`);
     return h;
   }
   // Paychecks logged in a month, so a wrong one can be found and deleted.
@@ -850,26 +861,43 @@
     return `<details class="more"><summary>Paychecks logged (${pcs.length}) <span class="muted small">Tap to see or delete one</span></summary>${pcs.map((x) => `<div class="row item"><span>${C.shortDate(x.date)}</span><span class="row g8"><b>${fm(x.amount)}</b><button class="btn small danger" data-act="delPay" data-id="${x.id}">Delete</button></span></div>`).join('')}</details>`;
   }
   function expRow(e) {
-    const tags = (e.amount < 0 ? '<span class="pill g">Refund</span>' : '') + (e.refundPending ? '<span class="pill y">Refund pending</span>' : '') + (e.fromFund ? '<span class="pill">Insurance fund</span>' : '') + (e.iouForgive ? '<span class="pill y">Forgiven IOU</span>' : '') + (e.iouPay ? '<span class="pill">IOU payback</span>' : '') + (e.paidFromSavings ? '<span class="pill">Savings</span>' : '') + (e.fromTrip ? '<span class="pill">Trip</span>' : '') + (e.household ? '<span class="pill">Household</span>' : '') + (e.forOther ? `<span class="pill y">For ${esc(e.forOther)}</span>` : '') + (e.receipt ? '<span class="pill">Receipt</span>' : '');
+    const tags = (e.amount < 0 ? '<span class="pill g">Refund</span>' : '') + (e.refundPending ? '<span class="pill y">Refund pending</span>' : '') + (e.fromFund ? '<span class="pill">Insurance fund</span>' : '') + (e.iouForgive ? '<span class="pill y">Forgiven IOU</span>' : '') + (e.iouPay ? '<span class="pill">IOU payback</span>' : '') + (e.paidFromSavings ? '<span class="pill">Savings</span>' : '') + (e.fromTrip ? '<span class="pill">Trip</span>' : '') + (e.fromYearly ? '<span class="pill">Yearly cost</span>' : '') + (e.household ? '<span class="pill">Household</span>' : '') + (e.forOther ? `<span class="pill y">For ${esc(e.forOther)}</span>` : '') + (e.receipt ? '<span class="pill">Receipt</span>' : '');
     return `<div class="ptr item" data-act="editExp" data-id="${e.id}"><div class="row"><span class="t">${esc(e.note || catName(e.cat))}${tags}</span>${e.amount < 0 ? `<b class="g">${fm(e.amount)} back</b>` : `<b>${fm(e.amount)}</b>`}</div><div class="muted small">${C.shortDate(e.date)}, ${esc(catName(e.cat))}</div></div>`;
   }
   function histMatches() {
     const q = (ui.hq || '').trim().toLowerCase(), cat = ui.hcat || '', rng = ui.hrng || 'all', t = C.today();
-    const since = rng === 'm' ? C.monthKey(t) + '-01' : rng === '30' ? C.addDays(t, -29) : rng === '90' ? C.addDays(t, -89) : '';
+    const since = rng === 'm' ? C.monthKey(t) + '-01' : rng === '30' ? C.addDays(t, -29) : rng === '90' ? C.addDays(t, -89) : rng === 'y' ? t.slice(0, 4) + '-01-01' : rng === 'custom' ? ui.hfrom || '' : '';
+    const until = rng === 'custom' ? ui.hto || '' : '';
     const isAmt = /^\$?\d+(\.\d{1,2})?$/.test(q), qn = C.num(q);
-    return S.expenses.filter((e) => (!cat || e.cat === cat) && (!since || e.date >= since) && (!q ||
+    const lo = String(ui.hmin || '').trim() === '' ? null : C.num(ui.hmin), hi = String(ui.hmax || '').trim() === '' ? null : C.num(ui.hmax);
+    const sort = ui.hsort || 'new';
+    const cmp = sort === 'old' ? (a, c) => (a.date < c.date ? -1 : a.date > c.date ? 1 : 0) : sort === 'big' ? (a, c) => Math.abs(c.amount) - Math.abs(a.amount) : sort === 'small' ? (a, c) => Math.abs(a.amount) - Math.abs(c.amount) : (a, c) => (a.date < c.date ? 1 : a.date > c.date ? -1 : 0);
+    return S.expenses.filter((e) => (!cat || e.cat === cat) && (!since || e.date >= since) && (!until || e.date <= until) &&
+      (lo === null || Math.abs(e.amount) >= lo - 0.004) && (hi === null || Math.abs(e.amount) <= hi + 0.004) && (!q ||
       (e.note || '').toLowerCase().includes(q) || catName(e.cat).toLowerCase().includes(q) || (e.forOther || '').toLowerCase().includes(q) ||
-      (isAmt && Math.abs(Math.abs(e.amount) - qn) < 0.005))).sort((a, c) => (a.date < c.date ? 1 : a.date > c.date ? -1 : 0));
+      (isAmt && Math.abs(Math.abs(e.amount) - qn) < 0.005))).sort(cmp);
   }
+  const histFiltered = () => !!(ui.hq || ui.hcat || (ui.hrng && ui.hrng !== 'all') || String(ui.hmin || '').trim() || String(ui.hmax || '').trim() || (ui.hsort && ui.hsort !== 'new'));
   function histListHTML() {
-    const list = histMatches(), filtered = ui.hq || ui.hcat || (ui.hrng && ui.hrng !== 'all');
+    const list = histMatches(), filtered = histFiltered();
     if (!list.length) return '<p class="muted">Nothing matches.</p>';
-    return (filtered ? `<p class="muted small">${list.length} found, ${fm(sum(list, (e) => e.amount))} total</p>` : '') + list.slice(0, ui.hist).map(expRow).join('') +
+    let top = '';
+    if (filtered) {
+      const net = C.round2(sum(list, (e) => e.amount)), bc = {};
+      list.forEach((e) => { bc[e.cat] = (bc[e.cat] || 0) + e.amount; });
+      const ks = Object.keys(bc).filter((k) => Math.abs(bc[k]) > 0.004).sort((a, c) => bc[c] - bc[a]);
+      top = `<p class="muted small">${list.length} found, ${fm(net)}${net < 0 ? ' back' : ''} total${ks.length > 1 ? ': ' + ks.slice(0, 4).map((k) => esc(catName(k)) + ' ' + fm(bc[k])).join(', ') + (ks.length > 4 ? ' and more' : '') : ''}.</p>`;
+    }
+    return top + list.slice(0, ui.hist).map(expRow).join('') +
       (list.length > ui.hist ? '<button class="mt btn" data-act="moreHist">Show more</button>' : '');
   }
   function HistView() {
     if (!S.expenses.length) return card('History', '<p class="muted">No expenses yet. Tap Add to log your first one.</p>');
-    return card('Search', `<input type="search" id="hq" placeholder="Name, category, or amount" autocomplete="off" value="${esc(ui.hq || '')}"><div class="two mt8"><select id="hcat"><option value="">All categories</option>${S.cats.map((c) => `<option value="${c.id}" ${ui.hcat === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select><select id="hrng">${[['all', 'All time'], ['m', 'This month'], ['30', 'Last 30 days'], ['90', 'Last 90 days']].map((o) => `<option value="${o[0]}" ${(ui.hrng || 'all') === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select></div>`) +
+    const rng = ui.hrng || 'all';
+    return card('Search', `<input type="search" id="hq" placeholder="Name, category, or amount" autocomplete="off" value="${esc(ui.hq || '')}"><div class="col mt8"><select id="hcat" aria-label="Category"><option value="">All categories</option>${S.cats.map((c) => `<option value="${c.id}" ${ui.hcat === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select><select id="hrng" aria-label="Dates">${[['all', 'All time'], ['m', 'This month'], ['30', 'Last 30 days'], ['90', 'Last 90 days'], ['y', 'This year'], ['custom', 'Pick dates']].map((o) => `<option value="${o[0]}" ${rng === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select></div>` +
+      (rng === 'custom' ? `<div class="pair mt8"><div><label class="f">From</label><input type="date" id="hfrom" value="${esc(ui.hfrom || '')}"></div><div><label class="f">To</label><input type="date" id="hto" value="${esc(ui.hto || '')}"></div></div>` : '') +
+      `<div class="pair mt8"><input type="text" inputmode="decimal" id="hmin" placeholder="At least $" aria-label="Smallest amount" autocomplete="off" value="${esc(ui.hmin || '')}"><input type="text" inputmode="decimal" id="hmax" placeholder="At most $" aria-label="Largest amount" autocomplete="off" value="${esc(ui.hmax || '')}"></div><div class="col mt8"><select id="hsort" aria-label="Sort">${[['new', 'Newest first'], ['old', 'Oldest first'], ['big', 'Biggest first'], ['small', 'Smallest first']].map((o) => `<option value="${o[0]}" ${(ui.hsort || 'new') === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select></div>` +
+      (histFiltered() ? '<button class="mt8 btn small" data-act="histClear">Clear search</button>' : '')) +
       card('History', `<div id="histlist">${histListHTML()}</div>`);
   }
 
@@ -915,7 +943,9 @@
     h += goalCard('ins', `<p class="big">${fm(insTot)} <span class="muted med">of ${fm(ins.target)}</span></p>${bar(ins.target ? insTot / ins.target : 0, C.status(0.5))}${insLine}<p class="muted small">Car insurance spending counts toward this.</p><button class="mt8 btn" data-act="insPaySheet">I paid the insurance bill</button>`);
     // trip
     const trip = S.goals.trip, tripTot = goalTotal('trip');
-    h += goalCard('trip', trip.target ? `<p class="big">${fm(tripTot)} <span class="muted med">of ${fm(trip.target)}</span></p>${bar(tripTot / trip.target, 'b')}` : `<p class="big">${fm(tripTot)}</p><p class="muted">Set a target in Edit if you want a progress bar.</p>`);
+    const trNow = activeTrip(), trNext = tripSorted().find((x) => x.start > t);
+    h += goalCard('trip', (trip.target ? `<p class="big">${fm(tripTot)} <span class="muted med">of ${fm(trip.target)}</span></p>${bar(tripTot / trip.target, 'b')}` : `<p class="big">${fm(tripTot)}</p><p class="muted">Set a target in Edit if you want a progress bar.</p>`) +
+      `<p class="muted small mt8">${trNow ? 'On a trip now: ' + esc(trNow.name) + '.' : trNext ? 'Next trip: ' + esc(trNext.name) + ', ' + C.shortDate(trNext.start) + '.' : 'Going somewhere? Trip mode gives you a daily budget.'}</p><button class="mt8 btn small" data-act="openMore" data-v="trip">Trip mode</button>`);
     // general
     h += goalCard('gen', `<p class="big">${fm(goalTotal('gen'))}</p><p class="muted small">After one time purchases paid from savings.</p>`);
     return h;
@@ -968,6 +998,15 @@
     ['Gas fill ups', 'The Gas card on Home shows your last fill up and how many days ago it was. Tap Every fill up to see each one with the date you got gas, how long after the one before, and when you added the entry. Tap any of them to fix it. Entries from before this update do not have an added time.', [['Every fill up', 'openMore', { v: 'gas' }]]],
     ['Look and feel', 'In Settings you can pick a theme, a font, and the text size. Pick Shuffle all, Shuffle light, or Shuffle dark to get a different theme every time you open the app. They only change this phone, never your data.', [['Open Settings', 'settings', {}]]],
     ['Extras', 'Settings has an Extras card with optional tools you can switch on. Oil top offs reminds you to check the oil on a schedule you choose, logs each time you add some, and graphs how fast your car uses it. It works for any car, in quarts or liters, miles or kilometers. It shows up in More once it is on, and it is included in your backup.', [['Open Settings', 'settings', {}]]],
+    ['Search your spending', 'Budget, History has a search box. Type a name, a store, or an amount. You can also pick a category, a date range or your own dates, the smallest and biggest amount, and the order. It shows how many it found and the total. Tap Clear search to start over.', [['Search', 'openMore', { v: 'search' }]]],
+    ['Spending trends', 'Spending trends in More shows each month as a bar, for all spending or one category, over 6 or 12 months. Below that, every category is marked Up, Down, or Steady, comparing your last 3 months with the 3 before. It needs a few months of logging to say much.', [['Spending trends', 'openMore', { v: 'trends' }]]],
+    ['Wishlist', 'Want to buy something? Add it to the Wishlist in More with its price and how long to wait. When the wait is over, the To do card asks if you still want it. Still want it shows if it fits this week or how long it takes to save for it. Skip it adds the price to money you did not spend. I bought it logs the purchase for you.', [['Wishlist', 'openMore', { v: 'wish' }]]],
+    ['Yearly costs', 'For bills that come once a year, like registration or a yearly membership, open Yearly costs in More. Add the amount and due date, and the app tells you how much to set aside each month. Move that to savings and tap I set it aside. When you pay it, tap I paid it. It comes out of what you set aside, not your weekly money, and it moves to next year by itself.', [['Yearly costs', 'openMore', { v: 'yearly' }]]],
+    ['Trip mode', 'Before a trip, open Trip mode in More, or from the trip fund on Goals, and set the dates and a budget. During the trip, Home shows what you can spend today, and new purchases count as trip spending from your trip fund, not your weekly money. Untick it in More options for anything that is not part of the trip. After the trip, Home shows a recap.', [['Trip mode', 'openMore', { v: 'trip' }]]],
+    ['Security: where your data lives', 'Everything you enter stays on this phone, inside this app. There is no account, no server, and no tracking, so nobody else can see your money, not even the person who made the app. The app never asks for bank logins, full card numbers, or account numbers. Cards only use a nickname and the last 4 digits.', [['Open Settings', 'settings', {}]]],
+    ['Security: the lock and encryption', 'Your data is saved encrypted, which means it is scrambled and unreadable without the key. With a PIN, the key is made from your PIN, so the data cannot be opened without it. The app locks after 5 minutes in the background, and wrong guesses slow down. Face ID can unlock it instead of typing the PIN. If you skip the PIN, the data is still encrypted, but the key sits on the phone, so anyone holding your unlocked phone can open the app. Receipt photos are encrypted the same way.', [['Set or change the PIN', 'settings', {}]]],
+    ['Security: backups and what can go wrong', 'A backup file is encrypted too. To restore it you need the PIN it was made with. A backup made with no PIN can be opened by anyone who has the file, so keep it somewhere private. If you forget your PIN, nobody can get the data back, so back up every week. Deleting the app or clearing Safari website data also erases it, and the backup is the only way back.', [['Back up now', 'exportBackup', {}]]],
+    ['Security: when the app uses the internet', 'Only to get app updates and the What\'s new list. Reading a bank screenshot downloads a text reading tool the first time, but the picture itself is read on your phone and never sent anywhere. Your theme, font, and text size are saved on the phone without encryption, since they are not about your money.', []],
     ['Back up', 'Your data only lives on this phone. Back up every week and save the file somewhere safe, like iCloud Drive or Google Drive. On a new phone, set the app up, then go to Settings and tap Restore backup.', [['Back up now', 'exportBackup', {}]]],
     ['Can I afford this?', 'Type a price and it shows how it would hit this week and this month before you buy. It is in More, and at the bottom of Home.', [['Try it', 'openMore', { v: 'afford' }]]]
   ];
@@ -1005,7 +1044,11 @@
     if (v === 'log') return LogView();
     if (v === 'guide') return GuideView();
     if (v === 'oil' && extraOn('oil')) return OilView();
-    const rows = [['guide', 'How to use this app'], ['log', "What's new"], ['bills', 'Recurring bills'], ['household', mahi() ? "Dad's household bills" : 'Household bills'], ['cards', 'Cards and balances'], ['gas', 'Gas fill ups'], ['import', 'Import transactions'], ['afford', 'Can I afford this?'], ['recap', 'Weekly and monthly reports'], ['budgetEdit', 'Budget and income'], ['homeEdit', 'Customize Home screen'], ['rules', 'Category rules'], ['security', 'Settings: theme, text size, PIN, backup'], ['bank', 'Automatic bank connection']];
+    if (v === 'trends') return TrendsView();
+    if (v === 'wish') return WishView();
+    if (v === 'yearly') return YearlyView();
+    if (v === 'trip') return TripView();
+    const rows = [['guide', 'How to use this app'], ['log', "What's new"], ['bills', 'Recurring bills'], ['yearly', 'Yearly costs'], ['household', mahi() ? "Dad's household bills" : 'Household bills'], ['cards', 'Cards and balances'], ['gas', 'Gas fill ups'], ['trip', 'Trip mode'], ['wish', 'Wishlist'], ['import', 'Import transactions'], ['afford', 'Can I afford this?'], ['search', 'Search spending'], ['recap', 'Weekly and monthly reports'], ['trends', 'Spending trends'], ['budgetEdit', 'Budget and income'], ['homeEdit', 'Customize Home screen'], ['rules', 'Category rules'], ['security', 'Settings: theme, text size, PIN, backup'], ['bank', 'Automatic bank connection']];
     if (extraOn('oil')) rows.splice(rows.length - 2, 0, ['oil', 'Oil top offs']);
     return `<div class="head"><h1 class="title">More</h1></div><div class="sub">Tools and settings</div>` + card('', `<div class="menu">${rows.map((r) => `<button class="mrow" data-act="openMore" data-v="${r[0]}"><span>${r[1]}${r[0] === 'log' && logUnread() ? '<span class="pill b">New</span>' : ''}</span><span class="chev">&rsaquo;</span></button>`).join('')}</div>`) + card('', '<button class="btn" data-act="paycheck">I got paid: plan this paycheck</button><button class="mt btn" data-act="quickSetup">Run setup again</button>');
   }
@@ -1031,7 +1074,7 @@
       return `<div class="item"><div class="row"><span class="t">${esc(b.name)}</span><b>${fm(b.amount * 12)}<span class="muted small"> a year</span></b></div><div class="muted small">${lp ? 'Last marked paid ' + C.shortDate(lp) : 'Never marked paid'}${b.reviewed ? '. Checked ' + C.shortDate(b.reviewed) : ''}</div>${due ? `<p class="mt8 med">Still using it?</p><div class="btns"><button class="btn small" data-act="subKeep" data-id="${b.id}">Keep it</button><button class="btn small danger" data-act="subCancel" data-id="${b.id}">I cancelled it</button></div>` : ''}</div>`;
     }).join('') + '<p class="muted small mt8">Each one asks again every 3 months, so nothing renews without you noticing.</p>');
     const nd = S.bills.filter((b) => !b.day).length;
-    h += card('Reminders on your calendar', `<p class="muted">Adds each bill with a due day to your phone calendar as a monthly event, with an alert at 9 AM the day before. It also adds a weekly Sunday check in, a monthly close out on the 1st${S.goals.ins.due ? ' and your insurance due date' : ''}.</p>${nd ? `<p class="small y">${nd} bill${nd === 1 ? ' has' : 's have'} no due day and will be left out. Tap Edit to add one.</p>` : ''}<div class="btns"><button class="btn primary" data-act="icsOpen">Add to Calendar</button><button class="btn" data-act="icsShare">Share file</button></div><p class="muted small mt8">If you change a due day later, add them again and delete the old events.</p>`);
+    h += card('Reminders on your calendar', `<p class="muted">Adds each bill with a due day to your phone calendar as a monthly event, with an alert at 9 AM the day before. It also adds a weekly Sunday check in, a monthly close out on the 1st${S.goals.ins.due ? ', your insurance due date' : ''}${yrActive().length ? ', and your yearly costs with an alert a week before' : ''}.</p>${nd ? `<p class="small y">${nd} bill${nd === 1 ? ' has' : 's have'} no due day and will be left out. Tap Edit to add one.</p>` : ''}<div class="btns"><button class="btn primary" data-act="icsOpen">Add to Calendar</button><button class="btn" data-act="icsShare">Share file</button></div><p class="muted small mt8">If you change a due day later, add them again and delete the old events.</p>`);
     return h;
   }
 
@@ -1124,7 +1167,7 @@
     let h = back() + `<h1 class="title">Reports</h1><div class="sub">Everything you logged, by ${unit}</div>`;
     h += `<div class="seg"><button class="${isW ? 'on' : ''}" data-act="rper" data-v="week">Weekly</button><button class="${isW ? '' : 'on'}" data-act="rper" data-v="month">Monthly</button></div>`;
     h += `<div class="mb14 row"><button class="btn small" data-act="rnav" data-d="-1">Previous</button><div class="m0 med tc f1 navt">${esc(r.title)}</div><button class="btn small" data-act="rnav" data-d="1" ${r.future ? 'disabled' : ''}>Next</button></div>`;
-    const trend = card(isW ? 'Last 8 weeks' : 'Last 6 months', trendHTML(r));
+    const trend = card(isW ? 'Last 8 weeks' : 'Last 6 months', trendHTML(r) + '<button class="mt8 btn small" data-act="openMore" data-v="trends">Long term trends by category</button>');
     if (!r.all.length) return h + card('', `<p class="muted">Nothing was logged this ${unit}.</p>`) + trend;
 
     const diff = r.tot - r.prevTot, pct = r.prevTot ? Math.round(Math.abs(diff) / r.prevTot * 100) : 0;
@@ -1153,7 +1196,7 @@
     const accts = Object.keys(r.byAcct);
     if (accts.length > 1 || (accts.length && S.accounts.length > 1)) h += card('By account', accts.map((k) => `<div class="row item"><span>${esc(k)}</span><b>${fm(r.byAcct[k])}</b></div>`).join(''));
 
-    const ex = [['Trip, paid from the trip fund', r.trip], ['Insurance bill, paid from the fund', r.fund], ['Paid from savings', r.fromSav], ['Covered for others (IOUs)', r.others], ['Household bills', r.hh]].filter((x) => x[1] > 0);
+    const ex = [['Trip, paid from the trip fund', r.trip], ['Yearly costs, from what you set aside', r.yr], ['Insurance bill, paid from the fund', r.fund], ['Paid from savings', r.fromSav], ['Covered for others (IOUs)', r.others], ['Household bills', r.hh]].filter((x) => x[1] > 0);
     if (ex.length) h += card('Not counted in your budget', ex.map((x) => `<div class="row item"><span>${x[0]}</span><b>${fm(x[1])}</b></div>`).join(''));
 
     const sv = [['Paychecks', r.paid], ['Saved toward goals', r.saved], ['IOU payments back to you', r.iouIn]].filter((x) => x[1] > 0);
@@ -1207,7 +1250,7 @@
       refunds: C.round2(-sum(list.filter((e) => e.amount < 0), (e) => e.amount)),
       big: list.slice().sort((a, c) => c.amount - a.amount)[0],
       top: Object.values(groups).sort((a, c) => c.v - a.v).slice(0, 5),
-      fromSav: s((e) => e.paidFromSavings && !e.household), fund: s((e) => e.fromFund), trip: s((e) => e.fromTrip), others: s((e) => e.forOther && !e.household && !e.paidFromSavings), hh: s((e) => e.household)
+      fromSav: s((e) => e.paidFromSavings && !e.household), fund: s((e) => e.fromFund), trip: s((e) => e.fromTrip), yr: s((e) => e.fromYearly), others: s((e) => e.forOther && !e.household && !e.paidFromSavings), hh: s((e) => e.household)
     };
   }
   function trendHTML(r) {
@@ -1251,6 +1294,8 @@
     const m1 = C.shiftMonthKey(C.monthKey(t), 1) + '-01';
     L.push('BEGIN:VEVENT', 'UID:monthly-closeout@money.app', 'DTSTAMP:' + stamp, 'DTSTART:' + d8(m1) + 'T180000', 'DURATION:PT15M', 'RRULE:FREQ=MONTHLY;BYMONTHDAY=1',
       'SUMMARY:Money: close out last month', 'DESCRIPTION:' + q('Log any missing paychecks and refunds, check off bills, compare balances with your bank, and move the leftover to savings.'), ...alarm('PT0M', 'Close out last month'), 'END:VEVENT');
+    (S.yearly || []).filter((y) => !y.done && y.due && y.due >= t).forEach((y) => L.push('BEGIN:VEVENT', 'UID:yearly-' + y.id + '@money.app', 'DTSTAMP:' + stamp, 'DTSTART;VALUE=DATE:' + d8(y.due), 'DTEND;VALUE=DATE:' + d8(C.addDays(y.due, 1)), ...(y.repeat ? ['RRULE:FREQ=YEARLY'] : []),
+      'SUMMARY:' + q(y.name + ' due: ' + fm(y.amount)), 'DESCRIPTION:' + q('Yearly cost. Tap I paid it in the Money app under More, Yearly costs.'), ...alarm('-P6DT15H', y.name + ' is due in a week'), 'END:VEVENT'));
     const ins = S.goals.ins;
     if (ins.due && ins.due >= t) L.push('BEGIN:VEVENT', 'UID:ins-' + ins.due + '@money.app', 'DTSTAMP:' + stamp, 'DTSTART;VALUE=DATE:' + d8(ins.due), 'DTEND;VALUE=DATE:' + d8(C.addDays(ins.due, 1)),
       'SUMMARY:' + q(ins.name + ' bill due'), ...alarm('-P6DT15H', ins.name + ' is due in a week'), 'END:VEVENT');
@@ -1556,15 +1601,18 @@
   }
   const wizForm = () => { const f = $('#sheet form[data-form=wiz]'); if (f) wizSave(ui.wiz, new FormData(f)); };
 
-  function addSheet(id, preCat, preDate) {
+  function addSheet(id, preCat, preDate, pre) {
     const e = id ? S.expenses.find((x) => x.id === id) : null;
+    pre = pre || {};
+    // During a trip, a new purchase is trip spending unless you untick it.
+    const onTrip = !e && (pre.trip || !!activeTrip(preDate || C.today())), tripOn = e ? !!e.fromTrip : onTrip;
     const cat = e ? e.cat : preCat || (isFlex(ui.lastCat) ? ui.lastCat : 'food'), acct = e ? e.account : S.lastAccount;
     ui.rcpt = null; ui.rcptDel = false; ui.rcptFor = e ? e.id : null;
     openSheet(`<h2>${e ? (e.amount < 0 ? 'Edit refund' : 'Edit expense') : 'Add expense'}</h2>${e ? `<p class="muted small">${esc(addedText(e))}</p>` : ''}<form data-form="expense"><input type="hidden" name="id" value="${id || ''}">
-      <input class="amount" name="amount" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off" value="${e ? Math.abs(e.amount).toFixed(2) : ''}" required>
+      <input class="amount" name="amount" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off" value="${e ? Math.abs(e.amount).toFixed(2) : pre.amount ? pre.amount.toFixed(2) : ''}" required>${pre.wish ? `<input type="hidden" name="wish" value="${esc(pre.wish)}">` : ''}${onTrip ? '<p class="small b mt8">Trip mode is on, so this counts as trip spending. To change that, open More options.</p>' : ''}
       <label class="f">Spending money</label><div class="chips">${S.cats.filter((c) => c.kind === 'flex').map((c) => `<input type="radio" id="c_${c.id}" name="cat" value="${c.id}" ${c.id === cat ? 'checked' : ''}><label for="c_${c.id}">${esc(c.name)}</label>`).join('')}</div>
       <label class="f">Bills and gas</label><div class="chips">${S.cats.filter((c) => c.kind !== 'flex').map((c) => `<input type="radio" id="c_${c.id}" name="cat" value="${c.id}" ${c.id === cat ? 'checked' : ''}><label for="c_${c.id}">${esc(c.name)}</label>`).join('')}</div>
-      <label class="f">Note</label><input type="text" name="note" autocomplete="off" placeholder="Optional, like Chipotle" value="${esc(e ? e.note : '')}">
+      <label class="f">Note</label><input type="text" name="note" autocomplete="off" placeholder="Optional, like Chipotle" value="${esc(e ? e.note : pre.note || '')}">
       <details class="more" ${e || preDate ? 'open' : ''}><summary>More options <span class="muted small">date, card, refund, someone else, savings</span></summary>
       <label class="check"><input type="checkbox" name="refund" ${e && e.amount < 0 ? 'checked' : ''}>Refund or return, money came back</label>
       <label class="f">Receipt photo</label><div id="rcptbox">${rcptBoxHTML()}</div><input type="file" id="rcptfile" accept="image/*" hidden>
@@ -1573,13 +1621,13 @@
       <label class="mt check"><input type="checkbox" name="forOther" data-toggle="personbox" ${e && e.forOther ? 'checked' : ''}>Bought for someone else</label>
       <div id="personbox" ${e && e.forOther ? '' : 'hidden'}><input type="text" name="person" placeholder="Who owes you?" autocomplete="off" value="${esc(e ? e.forOther : '')}"></div>
       <label class="check"><input type="checkbox" name="oneTime" ${e && e.paidFromSavings ? 'checked' : ''}>One time, paid from savings</label>
-      <label class="check"><input type="checkbox" name="trip" ${e && e.fromTrip ? 'checked' : ''}>Trip spending, paid from the ${esc(S.goals.trip.name || 'trip fund')}</label>
+      <label class="check"><input type="checkbox" name="trip" ${tripOn ? 'checked' : ''}>Trip spending, paid from the ${esc(S.goals.trip.name || 'trip fund')}</label>
       <label class="check"><input type="checkbox" name="household" ${e && e.household ? 'checked' : ''}>Household charge, ignore it</label>
       ${e && e.amount > 0 ? `<label class="check"><input type="checkbox" name="pending" ${e.refundPending ? 'checked' : ''}>I returned this, waiting on the refund</label>` : ''}
       ${e && e.cat === 'insurance' && e.amount > 0 ? `<label class="check"><input type="checkbox" name="fromFund" ${e.fromFund ? 'checked' : ''}>The real insurance bill, paid from the insurance fund</label>` : ''}
       ${e ? `<button class="mt btn danger" type="button" data-act="delExp" data-id="${e.id}">Delete ${e.amount < 0 ? 'refund' : 'expense'}</button>` : ''}</details>
       <div class="btns sheetbar"><button class="btn" type="button" data-act="closeSheet">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>`);
-    const a = $('#sheet input[name=amount]'); if (a && !e) setTimeout(() => a.focus(), 50);
+    const a = $('#sheet input[name=amount]'); if (a && !e && !pre.amount) setTimeout(() => a.focus(), 50);
     if (preCat === 'gas' && !e) { const h2 = $('#sheet h2'); if (h2) h2.textContent = 'Log a fill up'; }
   }
 
@@ -1655,6 +1703,8 @@
         else { S.ious.push({ id: uid(), person, dir: 'owedToMe', amount, reason, date: rec.date, payments: [], settled: false, expenseId: exp.id }); msg = 'Saved. IOU created for ' + person; }
       } else if (iou && !iou.payments.length) S.ious = S.ious.filter((i) => i !== iou);
       S.lastAccount = rec.account; ui.lastCat = cat;
+      const wi = !old && fd.get('wish') && S.wish.find((w) => w.id === fd.get('wish'));
+      if (wi) { wi.status = 'bought'; wi.decided = rec.date; wi.expId = exp.id; msg = 'Saved. Marked bought on your wishlist.'; }
       save(); closeSheet(); render(); toast(msg);
     },
     iou(fd) {
@@ -1887,6 +1937,7 @@
       catch (e) { if (e && e.name !== 'AbortError') toast('Could not save'); }
     },
     moreHist() { ui.hist += 40; render(); },
+    histClear() { ['hq', 'hcat', 'hrng', 'hmin', 'hmax', 'hsort', 'hfrom', 'hto'].forEach((k) => { ui[k] = ''; }); ui.hist = 40; render(); },
     sundayWeek() { ui.tab = 'more'; ui.more = 'recap'; ui.rper = 'week'; ui.rws = C.addDays(C.weekStart(C.today()), -7); render(); },
     sundayIous() { ui.tab = 'ious'; render(); },
     setPinNow() {
@@ -2021,7 +2072,10 @@
     quickSetup() { setupStart(); },
     dismissBackup() { S.dismissed['bk' + C.today()] = true; save(); render(); },
     dismissSun() { S.dismissed['sun' + C.today()] = true; save(); render(); },
-    openMore(d) { if (d.v === 'homeEdit') ui.homeFrom = null; if (d.v === 'log') loadLog(true); ui.tab = 'more'; ui.more = d.v; ui.imp = null; render(); window.scrollTo(0, 0); if (d.v === 'security') fillFaceBox(); if (d.v === 'afford') setTimeout(() => { const p = $('input[name=price]'); if (p) p.focus(); }, 50); },
+    openMore(d) {
+      if (d.v === 'search') { ui.tab = 'budget'; ui.bview = 'hist'; ui.more = null; render(); window.scrollTo(0, 0); return; }
+      if (d.v === 'trip' && !d.keep) ui.tripId = null;
+      if (d.v === 'homeEdit') ui.homeFrom = null; if (d.v === 'log') loadLog(true); ui.tab = 'more'; ui.more = d.v; ui.imp = null; render(); window.scrollTo(0, 0); if (d.v === 'security') fillFaceBox(); if (d.v === 'afford') setTimeout(() => { const p = $('input[name=price]'); if (p) p.focus(); }, 50); },
     moreBack() { ui.more = null; ui.imp = null; render(); },
     // IOUs
     addIou() {
@@ -2179,7 +2233,7 @@
     if (f) { const fd = new FormData(f); $('#affout').innerHTML = affordHTML(C.num(fd.get('price')), fd.get('cat')); applyWidths(); }
     const pf = ev.target.closest('form[data-live=pay]');
     if (pf) { const fd = new FormData(pf); $('#payout').innerHTML = payPlanHTML(C.num(fd.get('amount')), fd.get('date') || C.today()); }
-    if (ev.target.id === 'hq') { ui.hq = ev.target.value; ui.hist = 40; $('#histlist').innerHTML = histListHTML(); }
+    if (ev.target.id === 'hq' || ev.target.id === 'hmin' || ev.target.id === 'hmax') { ui[ev.target.id] = ev.target.value; ui.hist = 40; $('#histlist').innerHTML = histListHTML(); }
   });
   // Redraw only when no form box on the page has focus, so tapping from one box
   // to the next does not close the keyboard.
@@ -2215,7 +2269,9 @@
       if (f === 'on' || f === 'amount') render();
       return;
     }
-    if (el.id === 'hcat' || el.id === 'hrng') { ui[el.id] = el.value; ui.hist = 40; $('#histlist').innerHTML = histListHTML(); return; }
+    if (el.id === 'hrng') { ui.hrng = el.value; ui.hist = 40; render(); return; }
+    if (el.id === 'hcat' || el.id === 'hsort' || el.id === 'hfrom' || el.id === 'hto') { ui[el.id] = el.value; ui.hist = 40; $('#histlist').innerHTML = histListHTML(); return; }
+    if (el.id === 'tcat') { ui.tcat = el.value; render(); return; }
     if (el.id === 'rtc') { ui.rtc = el.value; render(); return; }
     if (el.id === 'rcptfile' && el.files[0]) {
       const f = el.files[0]; el.value = '';
@@ -2263,7 +2319,7 @@
     fails = 0; hiddenAt = 0; ui.tab = 'home'; ui.more = null;
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) { /* not supported */ }
     if (S.autoBal && !S.balSince) { S.balSince = C.today(); save(); }
-    extrasInit(); homeInit();
+    extrasInit(); homeInit(); featuresInit();
     applyBudgetNov2026();
     removeDadPayment();
     poolSpending();
@@ -2758,6 +2814,312 @@
   };
   actions.homeReset = () => { S.homeLayout = null; save(); render(); toast('Home is back to the default'); };
 
+
+  // ---------- features added Dec 2026: wishlist, yearly costs, trip mode, trends ----------
+  // Makes sure the saved lists exist and are lists. Safe to run any number of times.
+  function featuresInit() {
+    ['wish', 'yearly', 'trips'].forEach((k) => { if (!Array.isArray(S[k])) S[k] = []; });
+    S.yearly.forEach((y) => { if (!Array.isArray(y.saved)) y.saved = []; });
+  }
+  const mkLabel = (mk, long) => C.parse(mk + '-01').toLocaleDateString('en-US', long ? { month: 'long' } : { month: 'short' });
+  // The first month anything was logged, so averages never count months from before you started.
+  function firstMonth() { const d = S.expenses.map((e) => e.date).filter(Boolean).sort()[0]; return d ? C.monthKey(d) : C.monthKey(C.today()); }
+  function monthTot(mk, cat) { return C.round2(sum(S.expenses.filter((e) => counted(e) && (!cat || e.cat === cat) && C.monthKey(e.date) === mk), (e) => e.amount)); }
+
+  // ---------- spending trends ----------
+  function trendBars(pts, plan) {
+    const W = 340, H = 170, top = 18, bot = 22, mx = Math.max(plan || 0, ...pts.map((p) => p.v), 1), bw = W / pts.length;
+    const y = (v) => top + (H - top - bot) * (1 - Math.max(0, v) / mx);
+    let svg = `<svg class="trend" viewBox="0 0 ${W} ${H}" role="img" aria-label="Spending by month">`;
+    pts.forEach((p, i) => {
+      const cx = i * bw + bw / 2, yy = y(p.v);
+      svg += `<rect class="tb${p.cur ? ' cur' : ''}" x="${(i * bw + bw * 0.17).toFixed(1)}" y="${yy.toFixed(1)}" width="${(bw * 0.66).toFixed(1)}" height="${Math.max(0, H - bot - yy).toFixed(1)}" rx="4"/><text class="tl" x="${cx.toFixed(1)}" y="${H - 6}">${esc(p.n)}</text>`;
+      if (p.v > 0) svg += `<text class="tv" x="${cx.toFixed(1)}" y="${(yy - 5).toFixed(1)}">${Math.round(p.v)}</text>`;
+    });
+    if (plan) svg += `<line class="tp" x1="0" x2="${W}" y1="${y(plan).toFixed(1)}" y2="${y(plan).toFixed(1)}"/>`;
+    return svg + '</svg>';
+  }
+  // Compares the last 3 full months with the 3 before them, for each category.
+  function catTrends() {
+    const cur = C.monthKey(C.today()), start = firstMonth(), out = [];
+    const full = []; for (let i = 1; i <= 6; i++) { const mk = C.shiftMonthKey(cur, -i); if (mk >= start) full.push(mk); }
+    const recentM = full.slice(0, 3), beforeM = full.slice(3, 6);
+    const day = +C.today().slice(8), days = dim(cur);
+    S.cats.forEach((c) => {
+      const r = recentM.length ? sum(recentM, (m) => monthTot(m, c.id)) / recentM.length : 0;
+      const b = beforeM.length ? sum(beforeM, (m) => monthTot(m, c.id)) / beforeM.length : null;
+      const now = monthTot(cur, c.id);
+      if (!(r > 0) && !(now > 0) && !(b > 0)) return;
+      let tag = 'Steady', cls = 'muted', diff = 0;
+      if (b === null) { tag = recentM.length ? 'Not enough history yet' : 'First month'; }
+      else if (b <= 0.004 && r > 0) { tag = 'New lately'; cls = 'y'; diff = r; }
+      else { diff = r - b; const pc = Math.round(Math.abs(diff) / b * 100);
+        if (diff >= 10 && r > b * 1.15) { tag = 'Up ' + pc + '%'; cls = 'r'; }
+        else if (-diff >= 10 && r < b * 0.85) { tag = 'Down ' + pc + '%'; cls = 'g'; } }
+      out.push({ c, r: C.round2(r), b, now, pace: day >= 5 ? C.round2(now / day * days) : null, tag, cls, diff });
+    });
+    out.sort((x, y) => (y.diff - x.diff) || (y.r - x.r));
+    return { list: out, recentN: recentM.length, beforeN: beforeM.length };
+  }
+  function TrendsView() {
+    const n = ui.tn === 12 ? 12 : 6, cat = ui.tcat || '', cur = C.monthKey(C.today()), pts = [];
+    for (let i = n - 1; i >= 0; i--) { const mk = C.shiftMonthKey(cur, -i); pts.push({ mk, n: mkLabel(mk), v: monthTot(mk, cat), cur: i === 0 }); }
+    const plan = cat ? (isFlex(cat) ? 0 : budgetOf().amounts[cat] || 0) : plannedSpend();
+    const start = firstMonth(), past = pts.filter((p) => !p.cur && p.mk >= start), avg = past.length ? sum(past, (p) => p.v) / past.length : 0;
+    const now = pts[pts.length - 1].v, day = +C.today().slice(8), pace = day >= 5 ? now / day * dim(cur) : null;
+    let h = back() + `<h1 class="title">Spending trends</h1><div class="sub">How your spending changes month to month</div>`;
+    h += `<div class="seg"><button class="${n === 6 ? 'on' : ''}" data-act="tnSet" data-v="6">6 months</button><button class="${n === 12 ? 'on' : ''}" data-act="tnSet" data-v="12">12 months</button></div>`;
+    h += card('By month', `<select id="tcat"><option value="">All spending</option>${S.cats.map((c) => `<option value="${c.id}" ${c.id === cat ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>${trendBars(pts, plan)}` +
+      `<p class="muted small">${plan ? 'The dashed line is your monthly budget. ' : ''}The bright bar is this month so far.</p>` +
+      `<div class="row item"><span>This month so far</span><b>${fm(now)}</b></div>` +
+      (pace !== null ? `<div class="row item"><span>On pace for</span><b class="${avg && pace > avg * 1.15 ? 'r' : ''}">${fm(pace)}</b></div>` : '') +
+      (past.length ? `<div class="row item"><span>Average month before this</span><b>${fm(avg)}</b></div>` : ''));
+    const ct = catTrends();
+    let inner = '';
+    if (ct.recentN < 1 || ct.beforeN < 1) inner += `<p class="muted">This compares your last 3 full months with the 3 before them. It needs a few months of logging first, so check back later. For now it shows each category so far.</p>`;
+    else inner += `<p class="muted small">Your last ${ct.recentN} full month${ct.recentN === 1 ? '' : 's'} compared with the ${ct.beforeN} before ${ct.recentN === 1 ? 'it' : 'them'}, as a monthly average.</p>`;
+    inner += ct.list.length ? ct.list.map((x) => `<div class="item"><div class="row"><span class="t">${esc(x.c.name)}</span><span class="${x.cls}"><b>${esc(x.tag)}</b></span></div><div class="muted small">${ct.recentN ? fm(x.r) + ' a month lately' + (x.b !== null && x.b > 0.004 ? ', was ' + fm(x.b) : '') + '. ' : ''}This month ${fm(x.now)}${x.pace !== null && x.now > 0 ? ', on pace for ' + fm(x.pace) : ''}.</div></div>`).join('') : '<p class="muted">Nothing logged yet.</p>';
+    h += card('Going up or down', inner);
+    h += `<button class="btn" data-act="openMore" data-v="recap">Weekly and monthly reports</button>`;
+    return h;
+  }
+  actions.tnSet = (d) => { ui.tn = +d.v; render(); };
+
+  // ---------- wishlist with a wait timer ----------
+  const WAITS = [[1, '1 day'], [3, '3 days'], [7, '1 week'], [14, '2 weeks'], [30, '1 month']];
+  const wishReady = (w) => w.status === 'wait' && C.daysBetween(w.added, C.today()) >= (w.wait || 0);
+  // What you usually save in a month: the last 3 full months you logged, or your savings plan if there is no history yet.
+  function saveRate() {
+    const cur = C.monthKey(C.today()), start = firstMonth(), ms = [];
+    for (let i = 1; i <= 3; i++) { const mk = C.shiftMonthKey(cur, -i); if (mk >= start) ms.push(mk); }
+    const avg = ms.length ? sum(ms, savedInMonth) / ms.length : 0;
+    if (avg >= 1) return { v: C.round2(avg), from: 'what you saved the last ' + (ms.length === 1 ? 'month' : ms.length + ' months') };
+    const plan = plannedSavings();
+    return plan >= 1 ? { v: C.round2(plan), from: 'your savings plan' } : null;
+  }
+  function wishAfford(w) {
+    const ws = C.weekStart(C.today()), left = C.round2(weekLimit(ws) - weekSpend(ws)), sr = saveRate();
+    let s = left >= w.price ? `<p class="g">Fits in this week's spending money. You have ${fm(left)} left this week.</p>` : `<p class="muted">Does not fit in this week's spending money${left > 0 ? ' (' + fm(left) + ' left)' : ''}.</p>`;
+    if (sr) { const m = w.price / sr.v; s += `<p class="muted small">Saving for it: about ${m < 1 ? Math.max(1, Math.ceil(m * 30.44)) + ' days' : (Math.round(m * 10) / 10) + ' month' + (Math.round(m * 10) / 10 === 1 ? '' : 's')} at ${fm(sr.v)} a month, based on ${sr.from}.</p>`; }
+    else s += '<p class="muted small">Set a savings plan in Budget and income to see how long it takes to save for it.</p>';
+    return s;
+  }
+  function WishView() {
+    const t = C.today(), W = S.wish;
+    let h = back() + `<h1 class="title">Wishlist</h1><div class="sub">Wait before you buy</div>`;
+    h += `<button class="mb16 btn primary" data-act="wishSheet" data-id="">Add something I want</button>`;
+    if (!W.length) return h + card('How it works', '<p>Add something you want and pick how long to wait. When the wait is over, the app asks if you still want it. If you do, it shows if it fits this week or how long it takes to save for it. If you changed your mind, it adds up the money you did not spend.</p>');
+    const ready = W.filter(wishReady), waiting = W.filter((w) => w.status === 'wait' && !wishReady(w)), want = W.filter((w) => w.status === 'want'), skip = W.filter((w) => w.status === 'skip'), bought = W.filter((w) => w.status === 'bought');
+    const name = (w) => `<span class="t">${esc(w.name)}</span>`, note = (w) => w.note ? `<div class="muted small">${esc(w.note)}</div>` : '';
+    const edit = (w) => `<button class="btn small" data-act="wishSheet" data-id="${w.id}">Edit</button>`;
+    if (ready.length) h += card('Time to decide', ready.map((w) => `<div class="item"><div class="row">${name(w)}<b>${fm(w.price)}</b></div><p class="muted small">Added ${C.shortDate(w.added)}, ${C.daysBetween(w.added, t)} day${C.daysBetween(w.added, t) === 1 ? '' : 's'} ago. Do you still want it?</p>${note(w)}<div class="btns"><button class="btn small primary" data-act="wishYes" data-id="${w.id}">Still want it</button><button class="btn small" data-act="wishNo" data-id="${w.id}">Skip it</button></div></div>`).join(''), 'note');
+    if (want.length) h += card('Still want', want.map((w) => `<div class="item"><div class="row">${name(w)}<b>${fm(w.price)}</b></div>${note(w)}${wishAfford(w)}<div class="btns"><button class="btn small primary" data-act="wishBuy" data-id="${w.id}">I bought it</button><button class="btn small" data-act="wishImpact" data-id="${w.id}">Impact</button><button class="btn small" data-act="wishNo" data-id="${w.id}">Skip it</button></div></div>`).join(''));
+    if (waiting.length) h += card('Waiting', waiting.map((w) => { const d = (w.wait || 0) - C.daysBetween(w.added, t); return `<div class="item"><div class="row">${name(w)}<b>${fm(w.price)}</b></div><p class="muted small">Asks you again in ${d} day${d === 1 ? '' : 's'}, on ${C.shortDate(C.addDays(w.added, w.wait || 0))}.</p>${note(w)}<div class="btns">${edit(w)}<button class="btn small" data-act="wishYes" data-id="${w.id}">Decide now</button></div></div>`; }).join(''));
+    if (skip.length) h += card('Money you did not spend', `<p class="big g">${fm(sum(skip, (w) => w.price))}</p><p class="muted small">Things you waited on and skipped.</p>` + skip.slice().reverse().map((w) => `<div class="row item"><span>${esc(w.name)}<span class="muted small">, ${C.shortDate(w.decided || w.added)}</span></span><span class="row g8"><b>${fm(w.price)}</b><button class="btn small" data-act="wishBack" data-id="${w.id}">Undo</button></span></div>`).join(''));
+    if (bought.length) h += card('Bought', bought.slice().reverse().map((w) => `<div class="row item"><span>${esc(w.name)}<span class="muted small">, ${C.shortDate(w.decided || w.added)}</span></span><b>${fm(w.price)}</b></div>`).join('') + '<p class="muted small mt8">The purchase itself is in your history like any other.</p>');
+    return h;
+  }
+  function wishSheet(id) {
+    const w = id ? S.wish.find((x) => x.id === id) : null, wait = w ? w.wait : 3;
+    openSheet(`<h2>${w ? 'Edit wish' : 'Add something I want'}</h2><form data-form="wish"><input type="hidden" name="id" value="${w ? w.id : ''}"><label class="f">What is it</label><input type="text" name="name" autocomplete="off" maxlength="60" value="${esc(w ? w.name : '')}" placeholder="Like new headphones" required><label class="f">Price</label><input type="text" inputmode="decimal" name="price" autocomplete="off" value="${w ? w.price.toFixed(2) : ''}" placeholder="0.00" required><label class="f">Wait before deciding</label><div class="chips">${WAITS.map((x) => `<input type="radio" id="ww${x[0]}" name="wait" value="${x[0]}" ${x[0] === wait ? 'checked' : ''}><label for="ww${x[0]}">${x[1]}</label>`).join('')}</div><p class="muted small mt8">Bigger things are worth a longer wait. The wait counts from the day you added it.</p><label class="f">Note</label><input type="text" name="note" autocomplete="off" maxlength="120" value="${esc(w ? w.note || '' : '')}" placeholder="Optional, like which store"><div class="btns"><button class="btn" type="button" data-act="closeSheet">Cancel</button><button class="btn primary" type="submit">Save</button></div>${w ? `<button class="mt btn danger" type="button" data-act="wishDel" data-id="${w.id}">Delete</button>` : ''}</form>`);
+    if (!w) setTimeout(() => { const n = $('#sheet input[name=name]'); if (n) n.focus(); }, 50);
+  }
+  forms.wish = (fd) => {
+    const name = (fd.get('name') || '').trim(), price = C.round2(C.num(fd.get('price'))), wait = +fd.get('wait') || 0;
+    if (!name) { toast('What is it?'); return; }
+    if (!(price > 0)) { toast('Enter the price'); return; }
+    const w = S.wish.find((x) => x.id === fd.get('id'));
+    if (w) Object.assign(w, { name, price, wait, note: (fd.get('note') || '').trim() });
+    else S.wish.push({ id: uid(), name, price, wait, note: (fd.get('note') || '').trim(), added: C.today(), status: 'wait' });
+    save(); closeSheet(); render(); toast(w ? 'Saved' : 'Added. The app asks you again in ' + (WAITS.find((x) => x[0] === wait) || [0, wait + ' days'])[1] + '.');
+  };
+  const wishFind = (id) => S.wish.find((x) => x.id === id);
+  actions.wishSheet = (d) => wishSheet(d.id || null);
+  actions.wishYes = (d) => { const w = wishFind(d.id); if (!w) return; w.status = 'want'; w.decided = C.today(); save(); render(); };
+  actions.wishNo = (d) => { const w = wishFind(d.id); if (!w) return; w.status = 'skip'; w.decided = C.today(); save(); render(); toast('Skipped. That is ' + fm(w.price) + ' you did not spend.'); };
+  actions.wishBack = (d) => { const w = wishFind(d.id); if (!w) return; w.status = 'want'; save(); render(); };
+  actions.wishDel = (d) => { const w = wishFind(d.id); if (!w || !confirm('Delete ' + w.name + ' from your wishlist?')) return; S.wish = S.wish.filter((x) => x !== w); save(); closeSheet(); render(); };
+  actions.wishBuy = (d) => { const w = wishFind(d.id); if (w) addSheet(null, null, null, { amount: w.price, note: w.name, wish: w.id }); };
+  actions.wishImpact = (d) => {
+    const w = wishFind(d.id); if (!w) return;
+    actions.openMore({ v: 'afford' });
+    const p = $('input[name=price]'); if (p) { p.value = w.price.toFixed(2); p.dispatchEvent(new Event('input', { bubbles: true })); }
+  };
+  function wishTodo(add) {
+    S.wish.filter(wishReady).forEach((w) => add('wish' + w.id, `Still want ${esc(w.name)} for ${fm(w.price)}? You added it to your wishlist ${C.daysBetween(w.added, C.today())} days ago.`, 'openMore', 'Decide', { v: 'wish' }));
+  }
+
+  // ---------- yearly costs: set a little aside each month ----------
+  const yrActive = () => S.yearly.filter((y) => !y.done && y.due);
+  const yrBal = (y) => C.round2(sum(y.saved, (s) => s.amount) - sum(S.expenses.filter((e) => e.fromYearly === y.id), (e) => e.amount));
+  // Months to save in: this month up to the month before it is due. Due this month or next means 1.
+  const yrMonths = (y) => Math.max(1, (+y.due.slice(0, 4) - +C.today().slice(0, 4)) * 12 + (+y.due.slice(5, 7) - +C.today().slice(5, 7)));
+  function yrPlan(y) {
+    const mk = C.monthKey(C.today()), inMonth = C.round2(sum(y.saved.filter((s) => C.monthKey(s.date) === mk), (s) => s.amount));
+    const before = C.round2(yrBal(y) - inMonth), need = Math.max(0, C.round2(y.amount - before));
+    const per = Math.ceil(need / yrMonths(y) * 100) / 100;
+    return { per, inMonth, left: Math.max(0, C.round2(per - inMonth)), bal: yrBal(y) };
+  }
+  function YearlyView() {
+    const t = C.today(), list = yrActive().slice().sort((a, c) => (a.due < c.due ? -1 : 1)), done = S.yearly.filter((y) => y.done);
+    let h = back() + `<h1 class="title">Yearly costs</h1><div class="sub">Bills that hit once a year</div>`;
+    h += `<button class="mb16 btn primary" data-act="yrSheet" data-id="">Add a yearly cost</button>`;
+    if (!list.length && !done.length) return h + card('How it works', '<p>Add things you pay once a year, like car registration, a yearly subscription, or a membership. The app splits each one into a small amount to set aside every month until it is due, so the bill is never a surprise.</p><p class="muted small mt8">Money you set aside here is not taken from your weekly spending money. Move it to savings, then tap I set it aside. When you pay the bill, tap I paid it, and it comes out of what you set aside.</p>');
+    if (list.length) {
+      const tot = C.round2(sum(list, (y) => yrPlan(y).per)), left = C.round2(sum(list, (y) => yrPlan(y).left));
+      h += card('This month', `<p class="big">${fm(tot)} <span class="muted med">to set aside</span></p><p class="${left > 0.004 ? 'y' : 'g'}">${left > 0.004 ? fm(left) + ' still to set aside this month.' : 'All set aside for this month.'}</p>${left > 0.004 ? '<button class="mt8 btn" data-act="yrAll">I set it all aside</button>' : ''}<p class="muted small mt8">Move the money to savings yourself, then mark it here. It is not taken from your weekly spending money.</p>`);
+      h += list.map((y) => { const p = yrPlan(y), dd = C.daysBetween(t, y.due), full = p.bal >= y.amount - 0.004;
+        return card(esc(y.name), `<div class="row"><span class="big">${fm(p.bal)}</span><span class="muted">of ${fm(y.amount)}</span></div>${bar(y.amount ? p.bal / y.amount : 0, full ? 'g' : 'b')}<p class="${dd < 0 ? 'r' : dd <= 14 ? 'y' : 'muted'}">${dd < 0 ? 'Was due ' + C.shortDate(y.due) : 'Due ' + C.shortDate(y.due) + ', ' + (dd === 0 ? 'today' : 'in ' + dd + ' day' + (dd === 1 ? '' : 's'))}${y.repeat ? ', every year' : ''}.</p><p class="muted small">${full ? 'Fully set aside.' : p.left > 0.004 ? 'Set aside ' + fm(p.per) + ' this month' + (p.inMonth > 0.004 ? ', ' + fm(p.left) + ' to go' : '') + '.' : 'Done for this month.'}</p><div class="btns"><button class="btn small" data-act="yrSave" data-id="${y.id}">Set aside</button><button class="btn small primary" data-act="yrPay" data-id="${y.id}">I paid it</button><button class="btn small" data-act="yrSheet" data-id="${y.id}">Edit</button></div>`); }).join('');
+    }
+    if (done.length) h += card('Paid, not repeating', done.map((y) => `<div class="row item"><span>${esc(y.name)}</span><span class="row g8"><b>${fm(y.amount)}</b><button class="btn small" data-act="yrSheet" data-id="${y.id}">Edit</button></span></div>`).join(''));
+    return h;
+  }
+  function yrSheet(id) {
+    const y = id ? S.yearly.find((x) => x.id === id) : null;
+    openSheet(`<h2>${y ? 'Edit yearly cost' : 'Add a yearly cost'}</h2><form data-form="yearly"><input type="hidden" name="id" value="${y ? y.id : ''}"><label class="f">Name</label><input type="text" name="name" autocomplete="off" maxlength="50" value="${esc(y ? y.name : '')}" placeholder="Like car registration" required><label class="f">Amount</label><input type="text" inputmode="decimal" name="amount" autocomplete="off" value="${y ? y.amount.toFixed(2) : ''}" placeholder="0.00" required><label class="f">Next due date</label><input type="date" name="due" value="${y ? y.due : ''}" required><label class="mt check"><input type="checkbox" name="repeat" ${!y || y.repeat ? 'checked' : ''}>Comes back every year</label>${y ? '' : '<label class="f">Already set aside</label><input type="text" inputmode="decimal" name="start" autocomplete="off" placeholder="Optional, 0.00">'}<div class="btns"><button class="btn" type="button" data-act="closeSheet">Cancel</button><button class="btn primary" type="submit">Save</button></div>${y ? `<button class="mt btn danger" type="button" data-act="yrDel" data-id="${y.id}">Delete</button>` : ''}</form>`);
+  }
+  forms.yearly = (fd) => {
+    const name = (fd.get('name') || '').trim(), amount = C.round2(C.num(fd.get('amount'))), due = fd.get('due') || '', st = C.round2(C.num(fd.get('start')));
+    if (!name) { toast('Give it a name'); return; }
+    if (!(amount > 0)) { toast('Enter the amount'); return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(due)) { toast('Pick the due date'); return; }
+    const y = S.yearly.find((x) => x.id === fd.get('id'));
+    if (y) { Object.assign(y, { name, amount, due, repeat: !!fd.get('repeat') }); if (y.done && due >= C.today()) y.done = false; }
+    else { const n = { id: uid(), name, amount, due, repeat: !!fd.get('repeat'), saved: [] }; if (st > 0) n.saved.push({ id: uid(), date: C.today(), amount: st, note: 'Starting amount' }); S.yearly.push(n); }
+    save(); closeSheet(); render(); toast('Saved');
+  };
+  const yrFind = (id) => S.yearly.find((x) => x.id === id);
+  actions.yrSheet = (d) => yrSheet(d.id || null);
+  actions.yrDel = (d) => {
+    const y = yrFind(d.id); if (!y) return;
+    const paid = S.expenses.some((e) => e.fromYearly === y.id);
+    if (!confirm('Delete ' + y.name + '?' + (paid ? ' Payments you logged for it stay in your history and stay out of your budget.' : ''))) return;
+    S.yearly = S.yearly.filter((x) => x !== y); save(); closeSheet(); render();
+  };
+  actions.yrSave = (d) => {
+    const y = yrFind(d.id); if (!y) return; const p = yrPlan(y);
+    openSheet(`<h2>Set aside for ${esc(y.name)}</h2><p class="muted">Move the money to savings, then save it here. You have ${fm(p.bal)} of ${fm(y.amount)}.</p><form data-form="yrSave"><input type="hidden" name="id" value="${y.id}"><input class="amount" type="text" inputmode="decimal" name="amount" autocomplete="off" value="${(p.left || p.per || 0).toFixed(2)}" required><label class="f">Date</label><input type="date" name="date" value="${C.today()}"><p class="muted small mt8">To take money back out, enter a minus sign, like -20.</p><div class="btns"><button class="btn" type="button" data-act="closeSheet">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>`);
+  };
+  forms.yrSave = (fd) => {
+    const y = yrFind(fd.get('id')); if (!y) return;
+    const raw = String(fd.get('amount') || '').trim(), amt = C.round2((raw.startsWith('-') ? -1 : 1) * Math.abs(C.num(raw)));
+    if (!amt) { toast('Enter an amount'); return; }
+    if (amt < 0 && -amt > yrBal(y) + 0.004) { toast('That is more than you have set aside'); return; }
+    y.saved.push({ id: uid(), date: fd.get('date') || C.today(), amount: amt });
+    save(); closeSheet(); render(); toast(amt > 0 ? fm(amt) + ' set aside for ' + y.name : fm(amt) + ' taken back');
+  };
+  actions.yrAll = () => {
+    let tot = 0;
+    yrActive().forEach((y) => { const p = yrPlan(y); if (p.left > 0.004) { y.saved.push({ id: uid(), date: C.today(), amount: p.left }); tot += p.left; } });
+    if (!(tot > 0)) return; save(); render(); toast(fm(tot) + ' set aside for yearly costs');
+  };
+  actions.yrPay = (d) => {
+    const y = yrFind(d.id); if (!y) return; const bal = yrBal(y);
+    openSheet(`<h2>Paid ${esc(y.name)}</h2><p class="muted">It comes out of the ${fm(bal)} you set aside, not your weekly money or your budget.</p><form data-form="yrPay"><input type="hidden" name="id" value="${y.id}"><input class="amount" type="text" inputmode="decimal" name="amount" autocomplete="off" value="${y.amount.toFixed(2)}" required><label class="f">Date paid</label><input type="date" name="date" value="${C.today()}"><label class="f">Card or account</label><select name="account">${S.accounts.map((a) => `<option value="${a.id}" ${a.id === S.lastAccount ? 'selected' : ''}>${esc(a.name)}${a.last4 ? ' ' + esc(a.last4) : ''}</option>`).join('')}<option value="cash">Cash or other</option></select><label class="f">Category for reports</label><select name="cat">${S.cats.map((c) => `<option value="${c.id}" ${c.id === 'other' ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>${y.repeat ? '<label class="mt check"><input type="checkbox" name="same" checked>Plan the same amount for next year</label>' : ''}<div class="btns"><button class="btn" type="button" data-act="closeSheet">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>`);
+  };
+  forms.yrPay = (fd) => {
+    const y = yrFind(fd.get('id')); if (!y) return;
+    const amount = C.round2(C.num(fd.get('amount'))), date = fd.get('date') || C.today();
+    if (!(amount > 0)) { toast('Enter the amount'); return; }
+    const e = { id: uid(), amount, cat: fd.get('cat') || 'other', note: y.name, account: fd.get('account'), date, paidFromSavings: false, fromTrip: false, household: false, fromFund: false, forOther: '', takeout: false, source: 'manual', addedAt: new Date().toISOString(), fromYearly: y.id };
+    S.expenses.push(e); applyBal(e); S.lastAccount = e.account;
+    if (y.repeat) { if (!fd.get('same')) y.amount = amount; let n = C.addMonths(y.due, 12); while (n <= date) n = C.addMonths(n, 12); y.due = n; }
+    else y.done = true;
+    save(); closeSheet(); render(); toast(y.repeat ? 'Paid. Next one is due ' + C.shortDate(y.due) + '.' : 'Paid');
+  };
+  function yearlyTodo(add) {
+    const t = C.today(), mk = C.monthKey(t), list = yrActive();
+    const left = C.round2(sum(list, (y) => yrPlan(y).left));
+    if (left > 0.5) { const names = list.filter((y) => yrPlan(y).left > 0.004).map((y) => esc(y.name)); add('yr' + mk, `Set aside ${fm(left)} this month for yearly costs: ${names.slice(0, 3).join(', ')}${names.length > 3 ? ' and more' : ''}. Move it to savings first.`, 'yrAll', 'I set it aside', {}, ''); }
+    list.forEach((y) => { const dd = C.daysBetween(t, y.due); if (dd <= 14) { const bal = yrBal(y); add('yrd' + y.id + y.due, `${esc(y.name)} ${dd < 0 ? 'was due ' + C.shortDate(y.due) : 'is due ' + C.shortDate(y.due)}. You have ${fm(bal)} of ${fm(y.amount)} set aside.`, 'yrPay', 'I paid it', { id: y.id }, dd < 0 ? 'r' : bal < y.amount ? 'y' : ''); } });
+  }
+
+  // ---------- trip mode ----------
+  const tripSorted = () => S.trips.slice().sort((a, c) => (a.start < c.start ? -1 : 1));
+  const activeTrip = (d) => { const t = d || C.today(); return tripSorted().find((x) => x.start <= t && x.end >= t) || null; };
+  const tripSpend = (tr) => S.expenses.filter((e) => e.fromTrip && e.date >= tr.start && e.date <= tr.end);
+  function tripStats(tr) {
+    const t = C.today(), list = tripSpend(tr), days = C.daysBetween(tr.start, tr.end) + 1, spent = C.round2(sum(list, (e) => e.amount));
+    const st = { list, days, spent, left: C.round2(tr.budget - spent) };
+    if (tr.start <= t && tr.end >= t) {
+      const before = C.round2(sum(list.filter((e) => e.date < t), (e) => e.amount)), today = C.round2(sum(list.filter((e) => e.date === t), (e) => e.amount));
+      st.day = C.daysBetween(tr.start, t) + 1; st.daysLeft = C.daysBetween(t, tr.end) + 1;
+      st.daily = C.round2(Math.max(0, tr.budget - before) / st.daysLeft); st.today = today; st.todayLeft = C.round2(st.daily - today);
+    }
+    return st;
+  }
+  function tripHomeCard() {
+    const t = C.today(), cur = activeTrip();
+    if (cur) {
+      const s = tripStats(cur), over = s.todayLeft < 0;
+      return card(esc(cur.name), `<p class="big ${over ? 'r' : 'g'}">${fm(s.todayLeft)} <span class="muted med">${over ? 'over today' : 'left today'}</span></p>${bar(s.daily > 0 ? s.today / s.daily : s.today > 0 ? 2 : 0, over ? 'r' : 'g')}<p class="muted">Day ${s.day} of ${s.days}. Spent ${fm(s.spent)} of ${fm(cur.budget)}, ${s.left < 0 ? fm(s.left) + ' over the trip budget' : fm(s.left) + ' left, about ' + fm(s.daily) + ' a day'}.</p><div class="btns"><button class="btn primary" data-act="tripAdd">Log trip spending</button><button class="btn" data-act="openMore" data-v="trip">Trip details</button></div>`, 'note');
+    }
+    const next = tripSorted().find((x) => x.start > t && C.daysBetween(t, x.start) <= 30);
+    if (next) {
+      const dd = C.daysBetween(t, next.start), fund = goalTotal('trip');
+      return card(esc(next.name), `<p class="med">Starts in ${dd} day${dd === 1 ? '' : 's'}, ${C.shortDate(next.start)}</p><p class="muted">Trip budget ${fm(next.budget)}. Your ${esc(S.goals.trip.name || 'trip fund')} has ${fm(fund)}${fund < next.budget ? ', ' + fm(next.budget - fund) + ' short' : ''}.</p><button class="mt8 btn small" data-act="openMore" data-v="trip">Trip details</button>`);
+    }
+    const done = tripSorted().reverse().find((x) => x.end < t && C.daysBetween(x.end, t) <= 7 && !x.seen);
+    if (done) {
+      const s = tripStats(done), under = s.left >= 0;
+      return card('Trip recap: ' + esc(done.name), `<p class="big">${fm(s.spent)} <span class="muted med">of ${fm(done.budget)}</span></p><p class="${under ? 'g' : 'r'}">${under ? fm(s.left) + ' under budget' : fm(s.left) + ' over budget'}, about ${fm(s.spent / s.days)} a day.</p><div class="btns"><button class="btn" data-act="tripOpen" data-id="${done.id}">See the report</button><button class="btn" data-act="tripSeen" data-id="${done.id}">Done</button></div>`, 'note');
+    }
+    return '';
+  }
+  function tripReport(tr) {
+    const s = tripStats(tr), t = C.today(), byCat = {}, byDay = {};
+    s.list.forEach((e) => { byCat[e.cat] = (byCat[e.cat] || 0) + e.amount; byDay[e.date] = (byDay[e.date] || 0) + e.amount; });
+    let h = card(esc(tr.name), `<p class="muted">${C.shortDate(tr.start)} to ${C.shortDate(tr.end)}, ${s.days} day${s.days === 1 ? '' : 's'}</p><p class="big">${fm(s.spent)} <span class="muted med">of ${fm(tr.budget)}</span></p>${bar(tr.budget ? s.spent / tr.budget : s.spent > 0 ? 2 : 0, C.status(tr.budget ? s.spent / tr.budget : 2))}<p class="${s.left < 0 ? 'r' : 'g'}">${s.left < 0 ? fm(s.left) + ' over budget' : fm(s.left) + ' left'}${s.daily !== undefined ? ', about ' + fm(s.daily) + ' a day for the rest of the trip' : ''}.</p><div class="btns">${tr.end >= t ? '<button class="btn small primary" data-act="tripAdd">Log trip spending</button>' : ''}<button class="btn small" data-act="tripSheet" data-id="${tr.id}">Edit trip</button></div>`);
+    if (!s.list.length) return h + card('', `<p class="muted">No trip spending logged${tr.start > t ? ' yet. Trip mode starts on ' + C.shortDate(tr.start) + '.' : '.'}</p>`);
+    const cats = Object.keys(byCat).sort((a, c) => byCat[c] - byCat[a]);
+    h += card('By category', cats.map((k) => `<div class="rline"><div class="row"><span>${esc(catName(k))}</span><b>${fm(byCat[k])}</b></div>${bar(s.spent ? byCat[k] / s.spent : 0, 'b')}</div>`).join(''));
+    const per = tr.budget / s.days;
+    h += card('Day by day', Object.keys(byDay).sort().map((d) => `<div class="row item"><span>${C.shortDate(d)}</span><b class="${byDay[d] > per + 0.004 ? 'y' : ''}">${fm(byDay[d])}</b></div>`).join('') + `<p class="muted small mt8">Your budget works out to ${fm(per)} a day. Days above that are in yellow.</p>`);
+    h += card('Purchases', s.list.slice().sort((a, c) => (c.date + c.id).localeCompare(a.date + a.id)).map(expRow).join(''));
+    return h;
+  }
+  function TripView() {
+    const t = C.today(), cur = activeTrip(), pick = ui.tripId && S.trips.find((x) => x.id === ui.tripId);
+    let h = back() + `<h1 class="title">Trip mode</h1><div class="sub">A daily budget while you travel</div>`;
+    const show = pick || cur || tripSorted().find((x) => x.start > t) || null;
+    if (show) h += tripReport(show);
+    h += `<button class="mb16 btn ${show ? '' : 'primary'}" data-act="tripSheet" data-id="">Plan a trip</button>`;
+    if (!S.trips.length) return h + card('How it works', `<p>Set the trip dates and a budget. During the trip, Home shows how much you can spend today, and new purchases are marked as trip spending, so they come out of your ${esc(S.goals.trip.name || 'trip fund')} instead of your weekly money. After the trip you get a recap.</p>`);
+    const others = tripSorted().reverse().filter((x) => x !== show);
+    if (others.length) h += card('All trips', '<div class="menu">' + others.map((x) => { const s = tripStats(x); return `<button class="mrow" data-act="tripOpen" data-id="${x.id}"><span>${esc(x.name)}<br><span class="muted small">${C.shortDate(x.start)} to ${C.shortDate(x.end)}, ${fm(s.spent)} of ${fm(x.budget)}</span></span><span class="chev">&rsaquo;</span></button>`; }).join('') + '</div>');
+    return h;
+  }
+  function tripSheet(id) {
+    const tr = id ? S.trips.find((x) => x.id === id) : null, fund = goalTotal('trip');
+    openSheet(`<h2>${tr ? 'Edit trip' : 'Plan a trip'}</h2><form data-form="trip"><input type="hidden" name="id" value="${tr ? tr.id : ''}"><label class="f">Trip name</label><input type="text" name="name" autocomplete="off" maxlength="40" value="${esc(tr ? tr.name : '')}" placeholder="Like Florida" required><div class="pair"><div><label class="f">First day</label><input type="date" name="start" value="${tr ? tr.start : ''}" required></div><div><label class="f">Last day</label><input type="date" name="end" value="${tr ? tr.end : ''}" required></div></div><label class="f">Budget for the whole trip</label><input type="text" inputmode="decimal" name="budget" autocomplete="off" value="${tr ? tr.budget.toFixed(2) : fund > 0 ? fund.toFixed(2) : ''}" placeholder="0.00" required><p class="muted small mt8">Your ${esc(S.goals.trip.name || 'trip fund')} has ${fm(fund)}. Trip spending comes out of it, not your weekly money.</p><div class="btns"><button class="btn" type="button" data-act="closeSheet">Cancel</button><button class="btn primary" type="submit">Save</button></div>${tr ? `<button class="mt btn danger" type="button" data-act="tripDel" data-id="${tr.id}">Delete trip</button>` : ''}</form>`);
+  }
+  forms.trip = (fd) => {
+    const name = (fd.get('name') || '').trim(), start = fd.get('start') || '', end = fd.get('end') || '', budget = C.round2(C.num(fd.get('budget')));
+    if (!name) { toast('Give the trip a name'); return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end)) { toast('Pick both dates'); return; }
+    if (end < start) { toast('The last day is before the first day'); return; }
+    if (C.daysBetween(start, end) > 365) { toast('A trip can be up to a year long'); return; }
+    if (!(budget >= 0)) { toast('Enter a budget'); return; }
+    const tr = S.trips.find((x) => x.id === fd.get('id'));
+    const clash = S.trips.find((x) => x !== tr && x.start <= end && x.end >= start);
+    if (clash) { toast('Those dates overlap ' + clash.name); return; }
+    if (tr) Object.assign(tr, { name, start, end, budget }); else { const n = { id: uid(), name, start, end, budget, seen: false }; S.trips.push(n); ui.tripId = n.id; }
+    save(); closeSheet(); render(); toast('Trip saved');
+  };
+  actions.tripSheet = (d) => tripSheet(d.id || null);
+  actions.tripOpen = (d) => { ui.tripId = d.id; ui.tab = 'more'; ui.more = 'trip'; render(); window.scrollTo(0, 0); };
+  actions.tripSeen = (d) => { const tr = S.trips.find((x) => x.id === d.id); if (tr) { tr.seen = true; save(); render(); } };
+  actions.tripDel = (d) => { const tr = S.trips.find((x) => x.id === d.id); if (!tr || !confirm('Delete the ' + tr.name + ' trip? Purchases you logged stay, and stay paid from the trip fund.')) return; S.trips = S.trips.filter((x) => x !== tr); if (ui.tripId === tr.id) ui.tripId = null; save(); closeSheet(); render(); };
+  actions.tripAdd = () => addSheet(null, null, null, { trip: true });
+
+  // ---------- a heads up on Home after an update, for everyone ----------
+  function newsCard() {
+    if (!LOG || !logUnread() || !S.setupDone || S.dismissed['news' + logTop()]) return '';
+    const top = LOG.filter((x) => mahi() || (x.items || []).some((i) => i.who !== 'mahi')).sort((a, b) => (b.v || 0) - (a.v || 0))[0];
+    if (!top || (top.v || 0) <= (S.logSeen || 0)) return '';
+    return card('New in the app', `<p class="med">${esc((!mahi() && top.titleAll) || top.title || 'Update')}</p><p class="muted">Open What's new to see what changed. Help explains how to use each part.</p><div class="btns"><button class="btn primary" data-act="openMore" data-v="log">What's new</button><button class="btn" data-act="newsHide" data-v="${logTop()}">Hide</button></div>`, 'note');
+  }
+  actions.newsHide = (d) => { S.dismissed['news' + d.v] = true; save(); render(); };
 
   // ---------- boot ----------
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
