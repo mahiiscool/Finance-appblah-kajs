@@ -194,6 +194,13 @@
     ['school', 'summer'].forEach((m) => { if (S.budget[m] && S.budget[m].amounts.subs !== tot) { S.budget[m].amounts.subs = tot; ch = true; } });
     return ch;
   }
+  // Subscriptions on the budget screen: the list itself, with Edit list and a quick add that starts on Autopay.
+  function subsBlock(b, m) {
+    const list = S.bills.filter((x) => x.cat === 'subs');
+    const btns = `<div class="btns"><button class="btn small" data-act="addSub">Add a subscription</button><button class="btn small" data-act="openMore" data-v="bills">Edit list</button></div>`;
+    if (!list.length) return `<label class="f">${esc(S.cats.find((c) => c.id === 'subs').name)}</label><input type="text" inputmode="decimal" data-path="budget.${m}.amounts.subs" data-t="n" data-re="1" value="${b.amounts.subs || 0}">${btns}<p class="muted small">Add each one so the app can check them off for you. Then this becomes their total.</p>`;
+    return `<label class="f">${esc(S.cats.find((c) => c.id === 'subs').name)}</label>` + list.map((x) => `<div class="row item"><span>${esc(x.name)}${x.auto ? ' <span class="pill g">Autopay</span>' : ''}</span><button class="btn small" data-act="editBill" data-id="${x.id}">${fm(x.amount)}</button></div>`).join('') + `<div class="row item"><b>Total</b><b>${fm(b.amounts.subs || 0)}</b></div>${btns}`;
+  }
   // A new monthly fixed cost with its own name, like Rent.
   function newFixedCat(name) {
     const id = uid(), at = S.cats.findIndex((c) => c.kind === 'flex');
@@ -500,8 +507,9 @@
       for (let mk = b.autoSince, i = 0; mk <= cur && i < 120; mk = C.shiftMonthKey(mk, 1), i++) {
         if (b.added && C.monthKey(b.added) > mk) continue;
         let date = b.day ? dueDate(mk, b.day) : mk + '-01';
-        if (!b.day && b.added && C.monthKey(b.added) === mk && b.added > date) date = b.added;
-        if (date > t || beforeAdded(b, mk) || autoDone(b, mk)) continue;
+        // In the month you add it, an autopay bill whose day already passed is checked off on the day you added it.
+        if (b.added && C.monthKey(b.added) === mk && b.added > date) date = b.added;
+        if (date > t || autoDone(b, mk)) continue;
         const m = chargeFor(b, mk);
         if (m) { m.billId = b.id; m.autoMk = mk; if (m.cat !== b.cat) { m.billCatWas = m.cat; m.cat = b.cat; } m.takeout = false; }
         else {
@@ -1078,7 +1086,7 @@
     ['Log what you spend', 'Tap the blue plus button at the bottom. Type the amount, tap what it was for, and Save. That is it. More options has the date, which card you used, refunds, and buying for someone else. Forgot something last week? In Budget, tap Previous, then tap any purchase to fix it, or tap Add a purchase to that week.', [['Log something', 'add', {}]]],
     ['Payday', 'Every time you get paid, tap I got paid on Home and type the amount that landed in your account. The app shows where the paycheck should go. Logging every paycheck is what lets the app tell you if you came up short. Logged a wrong one? Budget, Month lists your paychecks, and Delete undoes it.', [['I got paid', 'paycheck', {}], ['See this month', 'bview', { v: 'month', go: 1 }]]],
     ['Bills', 'Your monthly bills live in More, Recurring bills. Adding one there also adds it to your monthly budget. Check a bill off when you pay it. If a bank import already brought in that charge, checking it off matches it, so it only counts once. Give each one a due day to get reminders. If something in your budget has no bill yet, Recurring bills lists it under In your budget, not a bill yet: tap Make it a bill, or Not a bill for things you log yourself like gas.', [['Recurring bills', 'openMore', { v: 'bills' }]]],
-    ['Autopay bills', 'You do not have to find this setting. Home asks about each bill once: tap Yes, autopay if it comes out by itself. You can also open it in Recurring bills and tick Autopay. From then on the app checks it off for you every month: on its due day, or on the 1st if it has no due day. It counts as spent right away, so you never log it. If the bank charge shows up in an import, it is matched to the bill, so it only counts once. Skipped a month or cancelled it? Uncheck it for that month and the app leaves it off. Uncheck Autopay to stop it for good. If it autopays on a credit card, set Paid from to that card so the card balance is right.', [['Recurring bills', 'openMore', { v: 'bills' }]]],
+    ['Autopay bills', 'You do not have to find this setting. Home asks about each bill once: tap Yes, autopay if it comes out by itself. You can also open it in Recurring bills and tick Autopay. Subscriptions you add from More, Budget and income start on Autopay and get checked off right away if their day already passed this month. From then on the app checks it off for you every month: on its due day, or on the 1st if it has no due day. It counts as spent right away, so you never log it. If the bank charge shows up in an import, it is matched to the bill, so it only counts once. Skipped a month or cancelled it? Uncheck it for that month and the app leaves it off. Uncheck Autopay to stop it for good. If it autopays on a credit card, set Paid from to that card so the card balance is right.', [['Recurring bills', 'openMore', { v: 'bills' }]]],
     ['How your month adds up', 'Budget, Month, Month result shows the math. What you saved = the paychecks you logged that month, minus your bills (autopay ones count by themselves), minus everything you logged (gas, haircut, weekly money, and the rest). Spending less than the budget on gas or anything else counts as saved. A paycheck counts in the month it lands in your bank, even if the work was last month. It also shows a typical month: your usual income minus your whole budget, so you can see if this month was better or worse. If a month cost more than you made, the 1st tells you to pull the difference from savings.', [['See this month', 'bview', { v: 'month', go: 1 }]]],
     ['The To do card', 'Home shows a To do card when something needs you: a paycheck to log, a bill past due, a refund you are waiting on, a backup. Tap the button to do it, or Later to hide it until tomorrow. If a payday really had no paycheck, tap No paycheck. The app keeps track so you do not have to.', []],
     ['Going over', 'If you spend more than your weekly money, next week starts with that much less. If a week goes really bad, use Cover with savings on Home instead. You can turn this off in Budget and income, under Rollover.', []],
@@ -1227,7 +1235,7 @@
     h += card('Spending types', '<p class="muted small">The kinds of things your weekly money goes to. Rename them or add your own.</p>' + S.cats.map((c, i) => c.kind !== 'flex' ? '' : `<div class="g8 row mt8"><input type="text" data-path="cats.${i}.name" data-t="s" value="${esc(c.name)}">${c.id === 'other' || c.id === 'haircut' ? '' : `<button class="btn small danger" data-act="delType" data-id="${c.id}">Remove</button>`}</div>`).join('') + '<button class="mt btn" data-act="addType">Add a type</button>');
     h += card('Monthly bills and fixed costs', S.cats.map((c, i) => c.kind !== 'fixed' ? '' : c.custom
       ? `<div class="g8 row mt8"><input type="text" data-path="cats.${i}.name" data-t="s" data-re="1" value="${esc(c.name)}" aria-label="Name"><button class="btn small danger" data-act="delType" data-id="${c.id}">Remove</button></div><input type="text" class="mt8" inputmode="decimal" data-path="budget.${m}.amounts.${c.id}" data-t="n" data-re="1" value="${b.amounts[c.id] || 0}" aria-label="${esc(c.name)} amount">`
-      : c.id === 'subs' && S.bills.some((x) => x.cat === 'subs') ? `<label class="f">${esc(c.name)}</label><div class="row item"><b>${fm(b.amounts.subs || 0)}</b><button class="btn small" data-act="openMore" data-v="bills">Edit list</button></div><p class="muted small">The total of your subscriptions in Recurring bills. Add or change one there.</p>`
+      : c.id === 'subs' ? subsBlock(b, m)
       : `<label class="f">${esc(c.name)}</label><input type="text" inputmode="decimal" data-path="budget.${m}.amounts.${c.id}" data-t="n" data-re="1" value="${b.amounts[c.id] || 0}">`).join('') +
       '<button class="mt btn" data-act="addFixed">Add a bill</button><p class="muted small mt8">For anything you pay every month, like Amazon Prime. It counts toward your monthly bills, not your weekly money.</p>');
     h += card('Time off planning', `<label class="check"><input type="checkbox" data-act="toggleTimeOff" ${S.timeOffOn ? 'checked' : ''}>Plan time off ahead of time</label><p class="muted small">Optional. Off, the app just works out on the 1st how much to pull from savings for last month. On, you can also set lower pay for a month ahead of time on Budget, Month.</p>`);
@@ -2317,6 +2325,7 @@
     payLater() { S.nextPay = C.addDays(C.today(), 1); save(); render(); toast('Okay. It will ask again tomorrow.'); },
     nbSkip(d) { S.dismissed['nb' + d.id] = true; save(); render(); toast('Okay. You log that one yourself.'); },
     editBill(d) { billSheet(d.id); },
+    addSub() { billSheet(null, { name: '', amount: '', cat: 'subs', auto: true }); },
     delBill(d) { S.bills = S.bills.filter((b) => b.id !== d.id); save(); closeSheet(); render(); },
     // household
     addHh() { S.household.items.push({ id: uid(), name: 'New bill', amount: 0 }); save(); render(); },

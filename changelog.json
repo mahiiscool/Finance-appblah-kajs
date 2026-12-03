@@ -1,5 +1,20 @@
 [
   {
+    "v": 52,
+    "date": "2026-12-03",
+    "title": "Subscriptions right where you set your budget",
+    "items": [
+      {
+        "type": "new",
+        "text": "The budget screen now lists your subscriptions with an Edit list button and Add a subscription, so you do not have to go to Recurring bills."
+      },
+      {
+        "type": "fix",
+        "text": "A subscription you add on Autopay gets checked off right away, even if its due day already passed this month."
+      }
+    ]
+  },
+  {
     "v": 51,
     "date": "2026-12-01",
     "title": "Less digging: the app asks you",
