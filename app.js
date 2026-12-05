@@ -107,7 +107,7 @@
   }
 
   // Switching to a blank budget keeps everything you logged. Only the budget, bills, preloaded rules, and goal targets start over.
-  const KEEP = ['expenses', 'ious', 'accounts', 'paychecks', 'transfers', 'covers', 'pulled', 'incomeFix', 'leftover', 'lastBackup', 'lastImport', 'csvMap', 'setupDone', 'paySource', 'lastAccount', 'dismissed', 'tourDone', 'logSeen', 'autoBal', 'balSince', 'balCheck', 'poolSpend', 'spendTypes', 'overCarryInit', 'overCarry', 'overSince', 'rollover', 'rollSince', 'overSettle', 'shortFromSav', 'extras', 'oil', 'homeLayout', 'balLog', 'wish', 'yearly', 'trips'];
+  const KEEP = ['expenses', 'ious', 'accounts', 'paychecks', 'transfers', 'covers', 'pulled', 'incomeFix', 'leftover', 'lastBackup', 'lastImport', 'csvMap', 'setupDone', 'paySource', 'lastAccount', 'dismissed', 'tourDone', 'logSeen', 'autoBal', 'balSince', 'balCheck', 'poolSpend', 'spendTypes', 'overCarryInit', 'overCarry', 'overSince', 'overSpread', 'rollover', 'rollSince', 'overSettle', 'shortFromSav', 'extras', 'oil', 'homeLayout', 'balLog', 'wish', 'yearly', 'trips'];
   function blankKeep(old) {
     const s = blankState(), pre = defaultState().rules.map((r) => r.match + '|' + r.cat);
     KEEP.forEach((k) => { if (old[k] !== undefined) s[k] = old[k]; });
@@ -581,6 +581,11 @@
     if (!base || (!rs && !os)) return C.round2(base + cov);
     let w = rs && os ? (rs < os ? rs : os) : rs || os; const early = C.addDays(ws, -84); if (w < early) w = early;
     let carry = 0, prevMk = null;
+    // Overspending can be spread over the next 1 to 4 weeks. Each week it takes back an equal share of what is still owed,
+    // never more than half of that week's spending money. Going over again spreads the new total again. What cannot be paid
+    // back that way inside the weeks chosen is dropped here, because savings covers it.
+    const N = S.overCarry ? Math.max(1, Math.min(4, Math.round(S.overSpread || 1))) : 1; let k = N;
+    const payback = (c, bw) => { const cap = C.round2(bw / 2); if (-c > cap * k) c = C.round2(-cap * k); return { c, i: C.round2(c / k) }; };
     // New month: overspending still owed gets paid from last month's leftover savings. Only what savings could not cover keeps carrying.
     // Unspent money never rolls into a new month: what is left at month end already counts as saved.
     const settle = (mk) => {
@@ -593,12 +598,17 @@
     for (; w < ws; w = C.addDays(w, 7)) {
       settle(C.monthKey(w));
       const bw = fwAt(w); if (!bw) { carry = 0; continue; }
-      const left = C.round2(bw + carry + coverOf(w) - weekSpend(w));
-      if (left >= 0) carry = rs && w >= rs ? Math.min(bw, left) : 0;
-      else carry = os && w >= os ? left : 0;
+      let inst = carry;
+      if (N > 1 && carry < 0) { const r = payback(carry, bw); carry = r.c; inst = r.i; }
+      const rem = C.round2(carry - inst), left = C.round2(bw + inst + coverOf(w) - weekSpend(w)), nc = C.round2(rem + left);
+      if (nc >= 0) { carry = rs && w >= rs ? Math.min(bw, nc) : 0; k = N; }
+      else if (left < 0) { carry = os && w >= os ? nc : 0; k = N; }
+      else { carry = nc; k = Math.max(1, k - 1); }
     }
     settle(C.monthKey(ws));
-    return C.round2(base + carry + cov);
+    let inst = carry;
+    if (N > 1 && carry < 0) inst = payback(carry, base).i;
+    return C.round2(base + inst + cov);
   }
   // Money moved from savings to cover a big overspend in a given week.
   const coverOf = (ws) => C.round2(sum((S.covers || []).filter((c) => c.ws === ws), (c) => c.amount));
@@ -1089,7 +1099,7 @@
     ['Autopay bills', 'You do not have to find this setting. Home asks about each bill once: tap Yes, autopay if it comes out by itself. You can also open it in Recurring bills and tick Autopay. Subscriptions you add from More, Budget and income start on Autopay and get checked off right away if their day already passed this month. From then on the app checks it off for you every month: on its due day, or on the 1st if it has no due day. It counts as spent right away, so you never log it. If the bank charge shows up in an import, it is matched to the bill, so it only counts once. Skipped a month or cancelled it? Uncheck it for that month and the app leaves it off. Uncheck Autopay to stop it for good. If it autopays on a credit card, set Paid from to that card so the card balance is right.', [['Recurring bills', 'openMore', { v: 'bills' }]]],
     ['How your month adds up', 'Budget, Month, Month result shows the math. What you saved = the paychecks you logged that month, minus your bills (autopay ones count by themselves), minus everything you logged (gas, haircut, weekly money, and the rest). Spending less than the budget on gas or anything else counts as saved. A paycheck counts in the month it lands in your bank, even if the work was last month. It also shows a typical month: your usual income minus your whole budget, so you can see if this month was better or worse. If a month cost more than you made, the 1st tells you to pull the difference from savings.', [['See this month', 'bview', { v: 'month', go: 1 }]]],
     ['The To do card', 'Home shows a To do card when something needs you: a paycheck to log, a bill past due, a refund you are waiting on, a backup. Tap the button to do it, or Later to hide it until tomorrow. If a payday really had no paycheck, tap No paycheck. The app keeps track so you do not have to.', []],
-    ['Going over', 'If you spend more than your weekly money, next week starts with that much less. If a week goes really bad, use Cover with savings on Home instead. You can turn this off in Budget and income, under Rollover.', []],
+    ['Going over', 'If you spend more than your weekly money, next week starts with that much less. To spread it out instead, pick 2, 3, or 4 weeks under Pay it back over in Budget and income, under Rollover. Each week takes back an equal share, never more than half of your weekly money. Go over again and it spreads the new total out again, and anything that does not fit in those weeks is covered by your savings. If a week goes really bad, use Cover with savings on Home. You can turn this off under Rollover too.', []],
     ['The 1st of the month', 'On the 1st, Home looks at last month: the paychecks you logged versus what the month really cost (your bills plus everything you logged). If you came up short, it tells you exactly how much to pull from savings. Tap I pulled it and your balances update. If a bill was never checked off, it tells you, so the number is right.', [['See this month', 'bview', { v: 'month', go: 1 }]]],
     ['Refunds and returns', 'Returned something? Open that purchase and tick I returned this, waiting on the refund. Home reminds you until it comes back. When it does, tap It came and the money goes back where the purchase came from: your week, the trip fund, or what a friend owes you.', []],
     ['Paid from', 'Every purchase comes out of one place. Open More options when you log it and pick Paid from: My budget is the normal way. Savings is for a one time thing. Trip spending comes out of the trip fund. Household is ignored. Only one can be picked, so a purchase is never taken out of two places.', []],
@@ -1239,7 +1249,7 @@
       : `<label class="f">${esc(c.name)}</label><input type="text" inputmode="decimal" data-path="budget.${m}.amounts.${c.id}" data-t="n" data-re="1" value="${b.amounts[c.id] || 0}">`).join('') +
       '<button class="mt btn" data-act="addFixed">Add a bill</button><p class="muted small mt8">For anything you pay every month, like Amazon Prime. It counts toward your monthly bills, not your weekly money.</p>');
     h += card('Time off planning', `<label class="check"><input type="checkbox" data-act="toggleTimeOff" ${S.timeOffOn ? 'checked' : ''}>Plan time off ahead of time</label><p class="muted small">Optional. Off, the app just works out on the 1st how much to pull from savings for last month. On, you can also set lower pay for a month ahead of time on Budget, Month.</p>`);
-    h += card('Rollover', `<label class="check"><input type="checkbox" data-act="toggleRoll" ${S.rollover ? 'checked' : ''}>Roll unspent spending money into next week</label><p class="muted small">Up to one extra week's worth can carry over, inside the same month. What is left at the end of a month goes to savings.</p><label class="check mt8"><input type="checkbox" data-act="toggleOver" ${S.overCarry ? 'checked' : ''}>Take overspending out of next week</label><p class="muted small">${S.overCarry ? 'If you go over, next week starts with that much less. A big overspend keeps carrying until it is paid back.' : 'Going over does not carry, so a bad week never eats into the next one.'}</p>${S.overCarry ? `<label class="check mt8"><input type="checkbox" data-act="toggleSettle" ${S.overSettle !== false ? 'checked' : ''}>Pay it off from month end savings</label><p class="muted small">When a new month starts, overspending you still owe comes out of last month's savings instead of your weeks. Only what savings cannot cover keeps carrying.</p><label class="check mt8"><input type="checkbox" data-act="toggleShort" ${S.shortFromSav !== false ? 'checked' : ''}>If a month comes up short, cover it all from savings</label><p class="muted small">On the 1st, the app tells you how much to pull from savings for last month, like when you missed a paycheck, and next month starts clean.</p>` : ''}`);
+    h += card('Rollover', `<label class="check"><input type="checkbox" data-act="toggleRoll" ${S.rollover ? 'checked' : ''}>Roll unspent spending money into next week</label><p class="muted small">Up to one extra week's worth can carry over, inside the same month. What is left at the end of a month goes to savings.</p><label class="check mt8"><input type="checkbox" data-act="toggleOver" ${S.overCarry ? 'checked' : ''}>Take overspending out of next week</label><p class="muted small">${S.overCarry ? 'If you go over, next week starts with that much less. A big overspend keeps carrying until it is paid back.' : 'Going over does not carry, so a bad week never eats into the next one.'}</p>${S.overCarry ? `<label class="f mt8">Pay it back over</label><select data-path="overSpread" data-t="n" data-re="1">${[[1, 'Next week only'], [2, 'The next 2 weeks'], [3, 'The next 3 weeks'], [4, 'The next 4 weeks']].map((o) => `<option value="${o[0]}" ${(S.overSpread || 1) === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select><p class="muted small">${(S.overSpread || 1) > 1 ? 'Each week takes back an equal share, never more than half of your weekly money. If you go over again, what you owe is spread out again. Anything that does not fit in those weeks is covered by your savings instead.' : 'Pick more weeks to spread an overspend out, so one bad week does not wipe out the next.'}</p>` + `<label class="check mt8"><input type="checkbox" data-act="toggleSettle" ${S.overSettle !== false ? 'checked' : ''}>Pay it off from month end savings</label><p class="muted small">When a new month starts, overspending you still owe comes out of last month's savings instead of your weeks. Only what savings cannot cover keeps carrying.</p><label class="check mt8"><input type="checkbox" data-act="toggleShort" ${S.shortFromSav !== false ? 'checked' : ''}>If a month comes up short, cover it all from savings</label><p class="muted small">On the 1st, the app tells you how much to pull from savings for last month, like when you missed a paycheck, and next month starts clean.</p>` : ''}`);
     const lo = LO();
     h += card('Savings tracker', `<p class="muted small">Whatever is left at the end of each month counts as saved.</p><label class="f">Start counting from</label><input type="month" data-path="leftover.start" data-t="s" data-re="1" value="${lo.start}"><label class="f">Already saved this year before that</label><input type="text" inputmode="decimal" data-path="leftover.before" data-t="n" data-re="1" value="${lo.before || ''}" placeholder="0">`);
     const labels = { mom: mahi() ? 'Paying back Mom' : 'Payback goal', gen: 'General savings', trip: 'Trip fund' };

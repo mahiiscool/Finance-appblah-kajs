@@ -1,5 +1,20 @@
 [
   {
+    "v": 53,
+    "date": "2026-12-05",
+    "title": "Spread out an overspend",
+    "items": [
+      {
+        "type": "new",
+        "text": "You can now pay back an overspend over the next 2, 3, or 4 weeks instead of all in one week. Find it in More, Budget and income, under Rollover. Each week takes back an equal share, never more than half of your weekly money."
+      },
+      {
+        "type": "new",
+        "text": "If you go over again while paying one back, the app spreads the new total out again. Anything that does not fit in those weeks is covered by your savings instead."
+      }
+    ]
+  },
+  {
     "v": 52,
     "date": "2026-12-03",
     "title": "Subscriptions right where you set your budget",
