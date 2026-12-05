@@ -1,5 +1,24 @@
 [
   {
+    "v": 54,
+    "date": "2026-12-05",
+    "title": "Summer by paycheck, and a mode tag",
+    "items": [
+      {
+        "type": "new",
+        "text": "Home now has a School year or Summer tag under the date, with a book or a sun. Tap it to switch."
+      },
+      {
+        "type": "new",
+        "text": "In summer, Home follows each paycheck until the next one instead of a weekly limit. You see what is left of it, spending money versus bills, where it went, and about how much you spend a week. Past paychecks shows the earlier ones."
+      },
+      {
+        "type": "new",
+        "text": "Want a strict weekly budget in summer too? Tap Use a weekly limit instead on Home, or tick the box in Budget and income. You can switch back any time."
+      }
+    ]
+  },
+  {
     "v": 53,
     "date": "2026-12-05",
     "title": "Spread out an overspend",

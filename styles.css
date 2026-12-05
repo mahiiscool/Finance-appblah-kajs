@@ -169,3 +169,7 @@ html[data-font]{font-variant-numeric:tabular-nums}
 html[data-font=mono] .ringtext .big{font-size:23px}
 
 .trend .tline{fill:none;stroke:var(--blue);stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}.trend .tdot{fill:var(--blue)}
+
+.modechip{display:inline-flex;align-items:center;gap:8px;border:1.5px solid var(--line);background:var(--card);color:var(--text);font:inherit;font-size:16px;font-weight:700;padding:7px 14px;border-radius:99px;margin:-8px 0 16px;cursor:pointer}
+.modechip svg{color:var(--blue,#60a5fa)} .modechip.summer svg{color:var(--y)}
+.modechip .muted{font-weight:600}

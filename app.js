@@ -21,6 +21,8 @@
   const MIN5 = 5 * 60 * 1000;
 
   const ICON = {
+    book: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5z"/><path d="M4 5.5v16"/><path d="M8.5 8h7"/></svg>',
+    sun: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
     gear: '<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
     home: '<svg viewBox="0 0 24 24"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg>',
     chart: '<svg viewBox="0 0 24 24"><path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-8"/><path d="M3 20h18"/></svg>',
@@ -107,7 +109,7 @@
   }
 
   // Switching to a blank budget keeps everything you logged. Only the budget, bills, preloaded rules, and goal targets start over.
-  const KEEP = ['expenses', 'ious', 'accounts', 'paychecks', 'transfers', 'covers', 'pulled', 'incomeFix', 'leftover', 'lastBackup', 'lastImport', 'csvMap', 'setupDone', 'paySource', 'lastAccount', 'dismissed', 'tourDone', 'logSeen', 'autoBal', 'balSince', 'balCheck', 'poolSpend', 'spendTypes', 'overCarryInit', 'overCarry', 'overSince', 'overSpread', 'rollover', 'rollSince', 'overSettle', 'shortFromSav', 'extras', 'oil', 'homeLayout', 'balLog', 'wish', 'yearly', 'trips'];
+  const KEEP = ['expenses', 'ious', 'accounts', 'paychecks', 'transfers', 'covers', 'pulled', 'incomeFix', 'leftover', 'lastBackup', 'lastImport', 'csvMap', 'setupDone', 'paySource', 'lastAccount', 'dismissed', 'tourDone', 'logSeen', 'autoBal', 'balSince', 'balCheck', 'poolSpend', 'spendTypes', 'overCarryInit', 'overCarry', 'overSince', 'overSpread', 'summerByPay', 'rollover', 'rollSince', 'overSettle', 'shortFromSav', 'extras', 'oil', 'homeLayout', 'balLog', 'wish', 'yearly', 'trips'];
   function blankKeep(old) {
     const s = blankState(), pre = defaultState().rules.map((r) => r.match + '|' + r.cat);
     KEEP.forEach((k) => { if (old[k] !== undefined) s[k] = old[k]; });
@@ -226,6 +228,38 @@
   const billAcctOpts = (sel) => S.accounts.map((a) => `<option value="${a.id}" ${a.id === sel ? 'selected' : ''}>${esc(a.name)}${a.last4 ? ' ' + esc(a.last4) : ''}${a.type === 'card' ? ' (card)' : ''}</option>`).join('');
   // Fixed budget items that have money planned but no bill, so nothing ever checks them off.
   const noBillCats = () => S.cats.filter((c) => c.kind === 'fixed' && c.id !== 'subs' && c.id !== 'gas' && (budgetOf().amounts[c.id] || 0) > 0 && !S.bills.some((x) => x.cat === c.id) && !S.dismissed['nb' + c.id]);
+  // ---------- summer: paycheck to paycheck ----------
+  // In summer there is no hard weekly limit. Each period starts the day a paycheck lands and runs until the next one,
+  // and the app shows where that paycheck went. Everything counted (spending money and bills) is part of it.
+  const byPay = () => S.mode === 'summer' && S.summerByPay !== false;
+  function payPeriods() {
+    const t = C.today(), pcs = (S.paychecks || []).filter((x) => x.date <= t), dates = [...new Set(pcs.map((x) => x.date))].sort();
+    return dates.map((d, i) => {
+      const end = dates[i + 1] ? C.addDays(dates[i + 1], -1) : null, last = !dates[i + 1];
+      const inR = (e) => counted(e) && e.amount > 0 && e.date >= d && (!end || e.date <= end);
+      const ex = S.expenses.filter(inR), by = {};
+      ex.forEach((e) => { by[e.cat] = (by[e.cat] || 0) + e.amount; });
+      return { start: d, end, last, amount: C.round2(sum(pcs.filter((x) => x.date === d), (x) => x.amount)), spent: C.round2(sum(ex, (e) => e.amount)), flex: C.round2(sum(ex.filter((e) => isFlex(e.cat)), (e) => e.amount)), by };
+    });
+  }
+  function nextPayday(start) {
+    if (S.nextPay && S.nextPay > start) return S.nextPay;
+    return C.addDays(start, DAYS_PER[(S.budget.summer || {}).freq] || 14);
+  }
+  function payHero() {
+    const btns = '<div class="btns"><button class="btn primary" data-act="add">Log spending</button><button class="btn" data-act="paycheck">I got paid</button></div>';
+    const per = payPeriods(), p = per[per.length - 1];
+    if (!p) return card('Your paycheck', `<p class="med">Log your first paycheck to start</p><p class="muted">In summer the app follows each paycheck until the next one and shows where it went. No weekly limit.</p>${btns}<button class="mt8 btn small" data-act="summerWeekly">Use a weekly limit instead</button>`);
+    const t = C.today(), days = Math.max(1, C.daysBetween(p.start, t) + 1), np = nextPayday(p.start), toNext = C.daysBetween(t, np);
+    const left = C.round2(p.amount - p.spent), pct = p.amount > 0 ? p.spent / p.amount : 0, wk = C.round2(p.flex / (days / 7));
+    const bills = C.round2(p.spent - p.flex);
+    let h = `<p class="tc big ${left < 0 ? 'r' : ''}">${fm(left)}</p><p class="tc muted">${left < 0 ? 'more than this paycheck' : 'left of this paycheck'} (${fm(p.amount)} from ${C.shortDate(p.start)})</p>${bar(pct, left < 0 ? 'r' : C.status(Math.min(pct, 0.74)))}`;
+    h += `<div class="row mt12"><span>Spending money</span><b>${fm(p.flex)}</b></div><div class="row"><span>Bills and fixed costs</span><b>${fm(bills)}</b></div><div class="row"><span>Day ${days} of about ${Math.max(days, C.daysBetween(p.start, np))}</span><b>${toNext > 0 ? 'Payday in ' + toNext + ' day' + (toNext === 1 ? '' : 's') : 'Payday is due'}</b></div>`;
+    h += `<p class="tc muted small mt8">About ${fm(wk)} a week on spending money so far. No weekly limit, just where your paycheck is going.</p>`;
+    const keys = Object.keys(p.by).filter((k) => p.by[k] > 0.004).sort((a, c) => p.by[c] - p.by[a]);
+    if (keys.length) h += '<p class="label mt">Where it went</p>' + keys.map((k) => `<div class="rline"><div class="row"><span>${esc(catName(k))}</span><b>${fm(p.by[k])} <span class="muted small">${Math.round(p.by[k] / p.spent * 100)}%</span></b></div>${bar(p.by[k] / p.spent, 'b')}</div>`).join('');
+    return card('This paycheck', h + btns + (per.length > 1 ? '<button class="mt8 btn small" data-act="payHistory">Past paychecks</button>' : '') + '<p class="muted small mt8">How this works: in summer the app follows each paycheck until the next one instead of a weekly limit. It shows what is left of it, what went to spending money versus bills, and about how much you spend a week. Prefer a strict weekly budget in summer too? You can switch back any time.</p><button class="mt8 btn small" data-act="summerWeekly">Use a weekly limit instead</button>');
+  }
   // The weekly spending money card, used on Home and in Budget > Week.
   function weekHero(ws, isNow) {
     const base = fwAt(ws), we = C.addDays(ws, 6), fw = weekLimit(ws), sp = weekSpend(ws), left = C.round2(fw - sp), pct = fw > 0 ? sp / fw : (fw < 0 || sp > 0 ? 1 : 0);
@@ -775,14 +809,15 @@
 
   function Home() {
     const t = C.today(), mk = C.monthKey(t), b = budgetOf();
-    let h = `<div class="head"><h1 class="title">Home</h1><div class="row g8"><button class="helpbtn" data-act="openMore" data-v="guide" aria-label="Help: how to use this app"><span class="q">?</span>Help</button><button class="icon-btn" data-act="settings" aria-label="Settings">${ICON.gear}</button></div></div><div class="sub">${C.longDate(t)}${mahi() || S.mode === 'summer' ? ', ' + (S.mode === 'school' ? 'school year' : 'summer') + ' budget' : ''}</div>`;
+    let h = `<div class="head"><h1 class="title">Home</h1><div class="row g8"><button class="helpbtn" data-act="openMore" data-v="guide" aria-label="Help: how to use this app"><span class="q">?</span>Help</button><button class="icon-btn" data-act="settings" aria-label="Settings">${ICON.gear}</button></div></div><div class="sub">${C.longDate(t)}</div><button class="modechip ${S.mode}" data-act="modeSheet" aria-label="Budget mode: ${S.mode === 'school' ? 'school year' : 'summer'}. Tap to change.">${S.mode === 'school' ? ICON.book : ICON.sun}<span>${S.mode === 'school' ? 'School year' : 'Summer'}</span><span class="muted small">Change</span></button>`;
     const ws = C.weekStart(t);
     h += newsCard();
     const sec = {
       trip: () => tripHomeCard(),
       week: () => {
         let h = '';
-      h += card('Spending money this week', weekHero(ws, true) + '<div class="btns"><button class="btn primary" data-act="add">Log spending</button><button class="btn" data-act="paycheck">I got paid</button></div>' + weekBreakdown(ws) + '<button class="mt8 btn small" data-act="weekDetail">See this week\'s purchases</button>');
+      if (byPay()) h += payHero(); else
+      h += card('Spending money this week', weekHero(ws, true) + '<div class="btns"><button class="btn primary" data-act="add">Log spending</button><button class="btn" data-act="paycheck">I got paid</button></div>' + weekBreakdown(ws) + '<button class="mt8 btn small" data-act="weekDetail">See this week\'s purchases</button>' + (S.mode === 'summer' ? '<button class="mt8 btn small" data-act="summerByPay">Follow each paycheck instead</button>' : ''));
         return h;
       },
       gas: () => {
@@ -1099,6 +1134,7 @@
     ['Autopay bills', 'You do not have to find this setting. Home asks about each bill once: tap Yes, autopay if it comes out by itself. You can also open it in Recurring bills and tick Autopay. Subscriptions you add from More, Budget and income start on Autopay and get checked off right away if their day already passed this month. From then on the app checks it off for you every month: on its due day, or on the 1st if it has no due day. It counts as spent right away, so you never log it. If the bank charge shows up in an import, it is matched to the bill, so it only counts once. Skipped a month or cancelled it? Uncheck it for that month and the app leaves it off. Uncheck Autopay to stop it for good. If it autopays on a credit card, set Paid from to that card so the card balance is right.', [['Recurring bills', 'openMore', { v: 'bills' }]]],
     ['How your month adds up', 'Budget, Month, Month result shows the math. What you saved = the paychecks you logged that month, minus your bills (autopay ones count by themselves), minus everything you logged (gas, haircut, weekly money, and the rest). Spending less than the budget on gas or anything else counts as saved. A paycheck counts in the month it lands in your bank, even if the work was last month. It also shows a typical month: your usual income minus your whole budget, so you can see if this month was better or worse. If a month cost more than you made, the 1st tells you to pull the difference from savings.', [['See this month', 'bview', { v: 'month', go: 1 }]]],
     ['The To do card', 'Home shows a To do card when something needs you: a paycheck to log, a bill past due, a refund you are waiting on, a backup. Tap the button to do it, or Later to hide it until tomorrow. If a payday really had no paycheck, tap No paycheck. The app keeps track so you do not have to.', []],
+    ['Summer budget', 'Tap the School year or Summer tag under the date on Home to switch. In summer the app follows each paycheck until the next one instead of a weekly limit: what is left of it, spending money versus bills, where it went, and about how much you spend a week. Past paychecks shows every earlier one. You can turn this off in Budget and income if you want the weekly limit back.', [['Budget and income', 'openMore', { v: 'budgetEdit' }]]],
     ['Going over', 'If you spend more than your weekly money, next week starts with that much less. To spread it out instead, pick 2, 3, or 4 weeks under Pay it back over in Budget and income, under Rollover. Each week takes back an equal share, never more than half of your weekly money. Go over again and it spreads the new total out again, and anything that does not fit in those weeks is covered by your savings. If a week goes really bad, use Cover with savings on Home. You can turn this off under Rollover too.', []],
     ['The 1st of the month', 'On the 1st, Home looks at last month: the paychecks you logged versus what the month really cost (your bills plus everything you logged). If you came up short, it tells you exactly how much to pull from savings. Tap I pulled it and your balances update. If a bill was never checked off, it tells you, so the number is right.', [['See this month', 'bview', { v: 'month', go: 1 }]]],
     ['Refunds and returns', 'Returned something? Open that purchase and tick I returned this, waiting on the refund. Home reminds you until it comes back. When it does, tap It came and the money goes back where the purchase came from: your week, the trip fund, or what a friend owes you.', []],
@@ -1241,6 +1277,7 @@
     h += card('Plan check, about a month', `<div class="row"><span>Income</span><b>${fm(inc)}</b></div><div class="row"><span>Spending</span><b>${fm(sp)}</b></div><div class="row"><span>Savings</span><b>${fm(sv)}</b></div><div class="row"><span>${left < 0 ? 'Over plan by' : 'Left over to savings'}</span><b class="${left < 0 ? 'r' : left === 0 ? 'g' : ''}">${fm(left)}</b></div>`);
     if (m === 'school') h += card('Income', `<label class="f">Monthly paycheck income</label><input type="text" inputmode="decimal" data-path="budget.school.income" data-t="n" data-re="1" value="${b.income}"><label class="f">How often you get paid</label><select data-path="payFreq" data-t="s" data-re="1">${FREQS.map((o) => `<option value="${o[0]}" ${S.payFreq === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select><p class="muted small">Bonus money like tips is logged separately and never counted as income.</p>`);
     else h += card(mahi() ? 'Toyota co op pay' : 'Summer job pay', `<label class="f">Pay per check</label><input type="text" inputmode="decimal" data-path="budget.summer.pay" data-t="n" data-re="1" value="${b.pay || ''}"><label class="f">How often</label><select data-path="budget.summer.freq" data-t="s" data-re="1">${[['weekly', 'Weekly'], ['biweekly', 'Every two weeks'], ['semimonthly', 'Twice a month'], ['monthly', 'Monthly']].map((o) => `<option value="${o[0]}" ${b.freq === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select><p class="muted">About ${fm(incomeOf('summer'))} a month.</p>`);
+    if (m === 'summer') h += card('Summer tracking', `<label class="check"><input type="checkbox" data-act="toggleSummerPay" ${S.summerByPay !== false ? 'checked' : ''}>Follow each paycheck instead of a weekly limit</label><p class="muted small">On, Home shows where each paycheck goes until the next one, with no hard weekly limit. Off, summer uses the weekly limit below, like the school year.</p>`);
     h += card('Weekly spending money', `<input type="text" inputmode="decimal" data-path="budget.${m}.foodWeek" data-t="n" data-re="1" value="${b.foodWeek}"><p class="muted small">One limit for food, shopping, and anything else that is not a bill. About ${fm(poolMonth(m))} a month.</p>`);
     h += card('Spending types', '<p class="muted small">The kinds of things your weekly money goes to. Rename them or add your own.</p>' + S.cats.map((c, i) => c.kind !== 'flex' ? '' : `<div class="g8 row mt8"><input type="text" data-path="cats.${i}.name" data-t="s" value="${esc(c.name)}">${c.id === 'other' || c.id === 'haircut' ? '' : `<button class="btn small danger" data-act="delType" data-id="${c.id}">Remove</button>`}</div>`).join('') + '<button class="mt btn" data-act="addType">Add a type</button>');
     h += card('Monthly bills and fixed costs', S.cats.map((c, i) => c.kind !== 'fixed' ? '' : c.custom
@@ -2067,6 +2104,17 @@
       save(); closeSheet(); render(); toast(e.iouForgive ? 'Deleted. The IOU is open again.' : 'Deleted');
     },
     closeSheet() { closeSheet(); },
+    modeSheet() {
+      openSheet(`<h2>Budget mode</h2><p class="muted">Switch when school ends or summer starts. School year keeps a weekly limit. Summer follows each paycheck instead.</p><div class="seg mt8"><button class="${S.mode === 'school' ? 'on' : ''}" data-act="modePick" data-m="school">School year</button><button class="${S.mode === 'summer' ? 'on' : ''}" data-act="modePick" data-m="summer">Summer</button></div>${S.mode === 'summer' ? `<label class="check mt12"><input type="checkbox" data-act="toggleSummerPay" ${S.summerByPay !== false ? 'checked' : ''}>Follow each paycheck instead of a weekly limit</label><p class="muted small">Untick it to use a strict weekly budget in summer too.</p>` : ''}<div class="btns"><button class="btn" data-act="closeSheet">Cancel</button></div>`);
+    },
+    modePick(d) { actions.mode(d); closeSheet(); },
+    summerWeekly() { S.summerByPay = false; save(); render(); toast('Summer now uses a weekly limit'); },
+    summerByPay() { S.summerByPay = true; save(); render(); toast('Summer now follows each paycheck'); },
+    toggleSummerPay(d, el) { S.summerByPay = el.checked; save(); render(); },
+    payHistory() {
+      const per = payPeriods().slice().reverse();
+      openSheet(`<h2>Past paychecks</h2><p class="muted">Each paycheck until the next one.</p>` + per.map((p) => { const left = C.round2(p.amount - p.spent); return `<div class="item"><div class="row"><b>${C.shortDate(p.start)}${p.end ? ' to ' + C.shortDate(p.end) : ', now'}</b><b>${fm(p.amount)}</b></div><div class="row muted small"><span>Spent ${fm(p.spent)} (spending money ${fm(p.flex)})</span><span class="${left < 0 ? 'r' : 'g'}">${left < 0 ? fm(-left) + ' over' : fm(left) + ' kept'}</span></div></div>`; }).join('') + `<div class="btns"><button class="btn" data-act="closeSheet">Close</button></div>`);
+    },
     sheetBg(d, el, ev) { if (ev.target === el) closeSheet(); },
     bview(d) { if (d.go) { ui.tab = 'budget'; ui.more = null; ui.mk = null; } ui.bview = d.v; render(); if (d.go) window.scrollTo(0, 0); },
     wnav(d) { ui.wOff = Math.min(0, ui.wOff + +d.d); render(); },
