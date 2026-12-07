@@ -109,7 +109,7 @@
   }
 
   // Switching to a blank budget keeps everything you logged. Only the budget, bills, preloaded rules, and goal targets start over.
-  const KEEP = ['expenses', 'ious', 'accounts', 'paychecks', 'transfers', 'covers', 'pulled', 'incomeFix', 'leftover', 'lastBackup', 'lastImport', 'csvMap', 'setupDone', 'paySource', 'lastAccount', 'dismissed', 'tourDone', 'logSeen', 'autoBal', 'balSince', 'balCheck', 'poolSpend', 'spendTypes', 'overCarryInit', 'overCarry', 'overSince', 'overSpread', 'summerByPay', 'rollover', 'rollSince', 'overSettle', 'shortFromSav', 'extras', 'oil', 'homeLayout', 'balLog', 'wish', 'yearly', 'trips'];
+  const KEEP = ['expenses', 'ious', 'accounts', 'paychecks', 'transfers', 'covers', 'pulled', 'incomeFix', 'leftover', 'lastBackup', 'lastImport', 'csvMap', 'setupDone', 'paySource', 'lastAccount', 'dismissed', 'tourDone', 'logSeen', 'autoBal', 'balSince', 'balCheck', 'poolSpend', 'spendTypes', 'overCarryInit', 'overCarry', 'overSince', 'overSpread', 'summerByPay', 'cardBudget', 'rollover', 'rollSince', 'overSettle', 'shortFromSav', 'extras', 'oil', 'homeLayout', 'balLog', 'wish', 'yearly', 'trips'];
   function blankKeep(old) {
     const s = blankState(), pre = defaultState().rules.map((r) => r.match + '|' + r.cat);
     KEEP.forEach((k) => { if (old[k] !== undefined) s[k] = old[k]; });
@@ -707,6 +707,11 @@
       add('ask' + b.id, `Quick question: does <b>${esc(b.name)}</b> (${fm(b.amount)}) come out by itself every month? If yes, the app checks it off for you, so you never log it.`, 'billAsk', 'Yes, autopay', { id: b.id, v: 'yes' }, '', 'No, I pay it myself', 'billAsk', { id: b.id, v: 'no' }));
     noBillCats().slice(0, 2).forEach((c) =>
       add('nbq' + c.id, `Your budget has ${fm(budgetOf().amounts[c.id] || 0)} a month for <b>${esc(c.name)}</b>. Is that a bill that comes out by itself every month?`, 'nbAuto', 'Yes, autopay', { id: c.id }, '', 'No, I log it myself', 'nbSkip', { id: c.id }));
+    // A card with a plan: ask for the balance on its due day, until answered.
+    S.accounts.filter((a) => a.type === 'card' && a.plan && a.dueDay).forEach((a) => {
+      const due = dueDate(mk, a.dueDay), lc = lastCheck(a);
+      if (due <= t && !(lc && lc.mk === mk)) add('cc' + a.id + mk, `Your <b>${esc(a.name)}</b> payment is due ${due === t ? 'today' : 'since ' + C.shortDate(due)}. ${a.plan === 'full' ? 'What is your statement balance?' : 'What is your balance right now?'}`, 'cardCheck', 'Enter it', { id: a.id }, 'y');
+    });
     // No paycheck logged yet: find out when payday is, then remind on that day.
     if (S.setupDone && !(S.paychecks || []).length) {
       if (!S.nextPay) add('np', 'When do you get paid next? The app uses it to remind you to log each paycheck, so your savings stay right.', 'askPayday', 'Set payday');
@@ -1135,6 +1140,7 @@
     ['How your month adds up', 'Budget, Month, Month result shows the math. What you saved = the paychecks you logged that month, minus your bills (autopay ones count by themselves), minus everything you logged (gas, haircut, weekly money, and the rest). Spending less than the budget on gas or anything else counts as saved. A paycheck counts in the month it lands in your bank, even if the work was last month. It also shows a typical month: your usual income minus your whole budget, so you can see if this month was better or worse. If a month cost more than you made, the 1st tells you to pull the difference from savings.', [['See this month', 'bview', { v: 'month', go: 1 }]]],
     ['The To do card', 'Home shows a To do card when something needs you: a paycheck to log, a bill past due, a refund you are waiting on, a backup. Tap the button to do it, or Later to hide it until tomorrow. If a payday really had no paycheck, tap No paycheck. The app keeps track so you do not have to.', []],
     ['Summer budget', 'Tap the School year or Summer tag under the date on Home to switch. In summer the app follows each paycheck until the next one instead of a weekly limit: what is left of it, spending money versus bills, where it went, and about how much you spend a week. Past paychecks shows every earlier one. You can turn this off in Budget and income if you want the weekly limit back.', [['Budget and income', 'openMore', { v: 'budgetEdit' }]]],
+    ['Card payoff', 'More, Card payoff. Give each credit card a plan: pay the full statement each month, or pay it off over a number of months (add the interest rate and minimum payment if you know them). On the card\'s due day the app asks for your balance, compares it with last time, and tells you what to pay. If the balance went up, the payment goes up so you still finish on time. With more than one card, set what you can put toward cards each month. Minimums are paid first, then the plans, and extra goes to the highest interest card. The Card payoff line shows in your plan check.', [['Card payoff', 'openMore', { v: 'cardPayoff' }]]],
     ['Going over', 'If you spend more than your weekly money, next week starts with that much less. To spread it out instead, pick 2, 3, or 4 weeks under Pay it back over in Budget and income, under Rollover. Each week takes back an equal share, never more than half of your weekly money. Go over again and it spreads the new total out again, and anything that does not fit in those weeks is covered by your savings. If a week goes really bad, use Cover with savings on Home. You can turn this off under Rollover too.', []],
     ['The 1st of the month', 'On the 1st, Home looks at last month: the paychecks you logged versus what the month really cost (your bills plus everything you logged). If you came up short, it tells you exactly how much to pull from savings. Tap I pulled it and your balances update. If a bill was never checked off, it tells you, so the number is right.', [['See this month', 'bview', { v: 'month', go: 1 }]]],
     ['Refunds and returns', 'Returned something? Open that purchase and tick I returned this, waiting on the refund. Home reminds you until it comes back. When it does, tap It came and the money goes back where the purchase came from: your week, the trip fund, or what a friend owes you.', []],
@@ -1184,6 +1190,7 @@
     if (v === 'bills') return BillsView();
     if (v === 'household') return HouseholdView();
     if (v === 'cards') return CardsView();
+    if (v === 'cardPayoff') return CardPayoffView();
     if (v === 'import') return ImportView();
     if (v === 'afford') return AffordView();
     if (v === 'recap') return RecapView();
@@ -1202,7 +1209,7 @@
     if (v === 'wish') return WishView();
     if (v === 'yearly') return YearlyView();
     if (v === 'trip') return TripView();
-    const rows = [['guide', 'How to use this app'], ['log', "What's new"], ['bills', 'Recurring bills'], ['yearly', 'Yearly costs'], ['household', mahi() ? "Dad's household bills" : 'Household bills'], ['cards', 'Cards and balances'], ['gas', 'Gas fill ups'], ['trip', 'Trip mode'], ['wish', 'Wishlist'], ['import', 'Import transactions'], ['afford', 'Can I afford this?'], ['check', 'Check my numbers'], ['reconcile', 'Balance check'], ['search', 'Search spending'], ['recap', 'Weekly and monthly reports'], ['trends', 'Spending trends'], ['budgetEdit', 'Budget and income'], ['homeEdit', 'Customize Home screen'], ['rules', 'Category rules'], ['security', 'Settings: theme, text size, PIN, backup'], ['bank', 'Automatic bank connection']];
+    const rows = [['guide', 'How to use this app'], ['log', "What's new"], ['bills', 'Recurring bills'], ['yearly', 'Yearly costs'], ['household', mahi() ? "Dad's household bills" : 'Household bills'], ['cards', 'Cards and balances'], ['cardPayoff', 'Card payoff'], ['gas', 'Gas fill ups'], ['trip', 'Trip mode'], ['wish', 'Wishlist'], ['import', 'Import transactions'], ['afford', 'Can I afford this?'], ['check', 'Check my numbers'], ['reconcile', 'Balance check'], ['search', 'Search spending'], ['recap', 'Weekly and monthly reports'], ['trends', 'Spending trends'], ['budgetEdit', 'Budget and income'], ['homeEdit', 'Customize Home screen'], ['rules', 'Category rules'], ['security', 'Settings: theme, text size, PIN, backup'], ['bank', 'Automatic bank connection']];
     if (extraOn('oil')) rows.splice(rows.length - 2, 0, ['oil', 'Oil top offs']);
     return `<div class="head"><h1 class="title">More</h1></div><div class="sub">Tools and settings</div>` + card('', `<div class="menu">${rows.map((r) => `<button class="mrow" data-act="openMore" data-v="${r[0]}"><span>${r[1]}${r[0] === 'log' && logUnread() ? '<span class="pill b">New</span>' : ''}</span><span class="chev">&rsaquo;</span></button>`).join('')}</div>`) + card('', '<button class="btn" data-act="paycheck">I got paid: plan this paycheck</button><button class="mt btn" data-act="quickSetup">Run setup again</button>');
   }
@@ -1248,6 +1255,88 @@
     return h;
   }
 
+  // ---------- credit card payoff ----------
+  // A card can have a plan: pay the statement in full, or pay it off over a number of months. On its due day the app asks for
+  // the balance, compares it with last time, and works out what to pay. Several cards share one monthly card budget.
+  const monthsApart = (x, y) => (+y.slice(0, 4) - +x.slice(0, 4)) * 12 + (+y.slice(5, 7) - +x.slice(5, 7));
+  const lastCheck = (a) => { const h = (a.hist || []).slice().sort((x, y) => (x.mk < y.mk ? -1 : 1)); return h.length ? h[h.length - 1] : null; };
+  // The payment that clears bal in n months at an APR of apr percent.
+  function payFor(bal, apr, n) {
+    n = Math.max(1, Math.round(n)); if (!(bal > 0)) return 0;
+    const r = (apr || 0) / 1200; return C.round2(r ? bal * r / (1 - Math.pow(1 + r, -n)) : bal / n);
+  }
+  // How many months paying pay a month takes to clear bal, or null if it never does.
+  function monthsAt(bal, apr, pay) {
+    if (!(bal > 0)) return 0; if (!(pay > 0)) return null;
+    const r = (apr || 0) / 1200; if (!r) return Math.ceil(bal / pay - 1e-9);
+    if (pay <= bal * r + 0.005) return null;
+    return Math.ceil(-Math.log(1 - bal * r / pay) / Math.log(1 + r) - 1e-9);
+  }
+  const monthsLeft = (a, mk) => Math.max(1, (a.payMonths || 1) - monthsApart(a.payStart || mk, mk));
+  function cardPlanRows(mk) {
+    mk = mk || C.monthKey(C.today());
+    const rows = S.accounts.filter((a) => a.type === 'card' && a.plan === 'payoff' && a.balance > 0).map((a) => {
+      const ml = monthsLeft(a, mk), req = payFor(a.balance, a.apr, ml);
+      return { a, bal: a.balance, ml, req, min: Math.min(a.balance, a.minPay || 0), pay: 0 };
+    });
+    const need = C.round2(sum(rows, (r) => r.req)), mins = C.round2(sum(rows, (r) => r.min)), avail = S.cardBudget > 0 ? C.round2(S.cardBudget) : need;
+    let left = avail;
+    const byApr = rows.slice().sort((x, y) => (y.a.apr || 0) - (x.a.apr || 0));
+    const give = (cap) => byApr.forEach((r) => { const x = Math.max(0, Math.min(cap(r), left)); r.pay = C.round2(r.pay + x); left = C.round2(left - x); });
+    give((r) => r.min);                       // minimums first, so nothing goes late
+    give((r) => r.req - r.pay);               // then each plan payment, highest interest first
+    give((r) => r.bal - r.pay);               // then extra, highest interest first
+    rows.forEach((r) => { r.mo = monthsAt(r.bal, r.a.apr, r.pay); });
+    return { rows, need, mins, avail, short: C.round2(Math.max(0, need - avail)), total: C.round2(sum(rows, (r) => r.pay)) };
+  }
+  const cardPayoffTotal = () => cardPlanRows().total;
+  function CardPayoffView() {
+    const cards = S.accounts.filter((a) => a.type === 'card'), mk = C.monthKey(C.today()), pl = cardPlanRows(mk);
+    let h = back() + `<h1 class="title">Card payoff</h1><div class="sub">Pay cards down in a set number of months</div>`;
+    if (!cards.length) return h + card('', '<p class="muted">Add a credit card in Cards and balances first.</p><button class="btn" data-act="openMore" data-v="cards">Cards and balances</button>');
+    h += card('How it works', '<p class="muted small">Pick a plan for each card. On its due day the app asks for your balance, compares it with last time, and tells you what to pay. If the balance went up, the payment goes up so you still finish on time. The Card payoff line in your plan check uses these payments.</p>');
+    h += cards.map((a) => {
+      const r = pl.rows.find((x) => x.a.id === a.id), lc = lastCheck(a);
+      const note = a.plan === 'payoff' ? (a.balance > 0 ? (r ? `<p>Pay <b>${fm(r.pay)}</b> this month. ${r.ml} month${r.ml === 1 ? '' : 's'} left in your plan${r.mo ? ', done around ' + C.monthName(C.shiftMonthKey(mk, r.mo)) : ''}.</p>${r.pay < r.req - 0.005 ? `<p class="small y">That is less than the ${fm(r.req)} the plan needs${r.mo ? ', so it takes ' + r.mo + ' months' : ', so it never pays off'}.</p>` : ''}` : '') : '<p class="g">Paid off.</p>') : a.plan === 'full' ? '<p class="muted small">You pay the full statement each month.</p>' : '<p class="muted small">No plan yet.</p>';
+      const hist = (a.hist || []).slice().sort((x, y) => (x.mk < y.mk ? 1 : -1)).slice(0, 4);
+      return card(esc(a.name) + (a.last4 ? ' ' + esc(a.last4) : ''), `<div class="row"><span>Balance</span><b>${fm(a.balance || 0)}</b></div>${a.apr ? `<div class="row"><span>Interest rate</span><b>${a.apr}%</b></div>` : ''}${a.dueDay ? `<div class="row"><span>Due day</span><b>${a.dueDay}</b></div>` : ''}${note}<div class="btns"><button class="btn" data-act="cardPlan" data-id="${a.id}">${a.plan ? 'Edit plan' : 'Set a plan'}</button>${a.plan ? `<button class="btn" data-act="cardCheck" data-id="${a.id}">Check in now</button>` : ''}</div>${hist.length ? '<p class="label mt">Past check ins</p>' + hist.map((x, i) => { const nx = hist[i + 1], d = nx ? C.round2(x.bal - nx.bal) : null; return `<div class="row item"><span>${C.monthName(x.mk)}</span><b>${fm(x.bal)}${d === null ? '' : ` <span class="small ${d > 0 ? 'r' : 'g'}">${d > 0 ? 'up ' : 'down '}${fm(Math.abs(d))}</span>`}</b></div>`; }).join('') : ''}`);
+    }).join('');
+    if (pl.rows.length) {
+      h += card('Your card budget', `<label class="f">What you can put toward cards each month</label><input type="text" inputmode="decimal" data-path="cardBudget" data-t="n" data-re="1" value="${S.cardBudget || ''}" placeholder="${fm(pl.need)}"><p class="muted small">Leave it empty to use exactly what the plans need. Minimums are paid first, then the plans, and anything extra goes to the card with the highest interest. It covers all your cards at once.</p><div class="row mt8"><span>Plans need</span><b>${fm(pl.need)}</b></div><div class="row"><span>You put in</span><b>${fm(pl.avail)}</b></div>${pl.short > 0 ? `<p class="small r">${fm(pl.short)} short of the plans, so some cards take longer.</p>` : pl.avail > pl.need ? `<p class="small g">${fm(pl.avail - pl.need)} extra, so you finish sooner.</p>` : ''}${pl.avail < pl.mins - 0.005 ? `<p class="small r">That is less than your minimum payments of ${fm(pl.mins)}.</p>` : ''}<div class="row mt8"><span>Counts in your plan check</span><b>${fm(pl.total)}</b></div>`);
+    }
+    return h;
+  }
+  function cardPlanSheet(id) {
+    const a = S.accounts.find((x) => x.id === id); if (!a) return;
+    const o = (v, label) => `<option value="${v}" ${(a.plan || '') === v ? 'selected' : ''}>${label}</option>`;
+    openSheet(`<h2>${esc(a.name)} plan</h2><form data-form="cardplan"><input type="hidden" name="id" value="${a.id}"><label class="f">How you pay it</label><select name="plan">${o('', 'No plan')}${o('full', 'Pay the full statement each month')}${o('payoff', 'Pay it off over a number of months')}</select><label class="f">Months to pay it off</label><input type="number" name="months" min="1" max="120" value="${a.payMonths || 12}"><label class="f">Interest rate (APR) percent</label><input type="text" inputmode="decimal" name="apr" value="${a.apr || ''}" placeholder="Optional, like 24.99"><label class="f">Minimum payment</label><input type="text" inputmode="decimal" name="minPay" value="${a.minPay || ''}" placeholder="From your statement"><label class="f">Payment due day of the month</label><input type="number" name="dueDay" min="1" max="31" value="${a.dueDay || ''}" placeholder="1 to 31"><p class="muted small">Months, interest, and minimum only matter for paying it off over time. The due day is when the app asks for your balance.</p><div class="btns"><button class="btn" type="button" data-act="closeSheet">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>`);
+  }
+  function cardCheckSheet(id) {
+    const a = S.accounts.find((x) => x.id === id); if (!a) return;
+    openSheet(`<h2>${esc(a.name)} balance</h2><p class="muted">${a.plan === 'full' ? 'The statement balance you need to pay.' : 'What the card owes right now, from your bank or card app.'}</p><form data-form="cardcheck"><input type="hidden" name="id" value="${a.id}"><label class="f">${a.plan === 'full' ? 'Statement balance' : 'Balance'}</label><input class="amount" type="text" inputmode="decimal" name="balance" value="${(a.balance || 0).toFixed(2)}" autocomplete="off">${a.plan === 'payoff' ? `<label class="f">Minimum payment</label><input type="text" inputmode="decimal" name="min" value="${a.minPay || ''}" placeholder="Optional">` : ''}<div class="btns"><button class="btn" type="button" data-act="closeSheet">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>`);
+  }
+  // What to do after a check in: how it changed since last time and what to pay now.
+  function cardResult(id, prev) {
+    const a = S.accounts.find((x) => x.id === id); if (!a) return;
+    const bal = a.balance || 0, mk = C.monthKey(C.today()); let h = '';
+    if (a.plan === 'full') {
+      const pool = payPool();
+      h = `<p class="big">${fm(bal)}</p><p class="muted">Pay this in full by the due date so there is no interest.</p>` + (bal <= 0 ? '<p class="g">Nothing to pay.</p>' : pool < bal ? `<p class="r">${payName()} has ${fm(pool)}, so you are short ${fm(bal - pool)}.</p>` : `<p class="g">${payName()} has ${fm(pool)}, enough to cover it.</p>`) + `<div class="btns"><button class="btn" data-act="closeSheet">Later</button>${bal > 0 ? `<button class="btn primary" data-act="payCard" data-id="${a.id}" data-amt="${bal}">I paid it</button>` : ''}</div>`;
+    } else {
+      const pl = cardPlanRows(mk), r = pl.rows.find((x) => x.a.id === a.id);
+      if (!r) h = '<p class="g med">This card is paid off.</p><div class="btns"><button class="btn" data-act="closeSheet">Close</button></div>';
+      else {
+        let cmp = '';
+        if (prev) {
+          const paid = C.round2(sum((S.transfers || []).filter((x) => x.to === a.id && x.date >= prev.date), (x) => x.amount));
+          const intr = C.round2(prev.bal * (a.apr || 0) / 1200), newc = C.round2(bal - (prev.bal + intr - paid)), ch = C.round2(bal - prev.bal);
+          cmp = `<div class="row"><span>Last check in</span><b>${fm(prev.bal)}</b></div><div class="row"><span>Now</span><b>${fm(bal)}</b></div><p class="${ch > 0 ? 'r' : 'g'}">${ch === 0 ? 'No change.' : (ch > 0 ? 'Up ' : 'Down ') + fm(Math.abs(ch)) + ' since last time.'}</p>` + (paid > 0 ? `<p class="muted small">You paid ${fm(paid)} since then.</p>` : '') + (newc >= 1 ? `<p class="small y">About ${fm(newc)} of it is new spending${intr >= 1 ? ' on top of about ' + fm(intr) + ' interest' : ''}, so the payment is adjusted.</p>` : '') + (prev.req && Math.abs(prev.req - r.req) >= 0.5 ? `<p class="muted small">Plan payment was ${fm(prev.req)}, now ${fm(r.req)}.</p>` : '');
+        }
+        h = cmp + `<p class="big mt8">Pay ${fm(r.pay)}</p><p class="muted">${r.ml} month${r.ml === 1 ? '' : 's'} left in your plan${r.mo ? ', done around ' + C.monthName(C.shiftMonthKey(mk, r.mo)) : ''}.</p>` + (r.pay < r.req - 0.005 ? `<p class="small y">The plan needs ${fm(r.req)}. At ${fm(r.pay)} it takes ${r.mo ? r.mo + ' months' : 'forever, since it is barely more than the interest'}.</p>` : '') + `<div class="btns"><button class="btn" data-act="closeSheet">Later</button><button class="btn primary" data-act="payCard" data-id="${a.id}" data-amt="${r.pay}">I paid it</button></div>`;
+      }
+    }
+    openSheet(`<h2>${esc(a.name)}</h2>` + h);
+  }
   function CardsView() {
     let h = back() + `<h1 class="title">Cards and balances</h1><div class="sub">Nickname and last 4 digits only</div>`;
     const owed = cardsOwed(), chk = payPool();
@@ -1273,8 +1362,8 @@
     const m = S.mode, b = budgetOf();
     let h = back() + `<h1 class="title">Budget and income</h1><div class="sub">Your income, bills, and weekly money</div>`;
     h += `<p class="label">Budget you are on right now</p><div class="seg"><button class="${m === 'school' ? 'on' : ''}" data-act="mode" data-m="school">School year</button><button class="${m === 'summer' ? 'on' : ''}" data-act="mode" data-m="summer">Summer</button></div><p class="muted small mb14">Switch when school ends or summer starts. Everything below is the ${m === 'school' ? 'school year' : 'summer'} budget.</p>`;
-    const inc = incomeOf(m), sp = plannedSpend(), sv = plannedSavings(), left = C.round2(inc - sp - sv);
-    h += card('Plan check, about a month', `<div class="row"><span>Income</span><b>${fm(inc)}</b></div><div class="row"><span>Spending</span><b>${fm(sp)}</b></div><div class="row"><span>Savings</span><b>${fm(sv)}</b></div><div class="row"><span>${left < 0 ? 'Over plan by' : 'Left over to savings'}</span><b class="${left < 0 ? 'r' : left === 0 ? 'g' : ''}">${fm(left)}</b></div>`);
+    const cpay = cardPayoffTotal(), inc = incomeOf(m), sp = plannedSpend(), sv = plannedSavings(), left = C.round2(inc - sp - sv - cpay);
+    h += card('Plan check, about a month', `<div class="row"><span>Income</span><b>${fm(inc)}</b></div><div class="row"><span>Spending</span><b>${fm(sp)}</b></div><div class="row"><span>Savings</span><b>${fm(sv)}</b></div>${cpay > 0 ? `<div class="row"><span>Card payoff</span><b>${fm(cpay)}</b></div>` : ''}<div class="row"><span>${left < 0 ? 'Over plan by' : 'Left over to savings'}</span><b class="${left < 0 ? 'r' : left === 0 ? 'g' : ''}">${fm(left)}</b></div>`);
     if (m === 'school') h += card('Income', `<label class="f">Monthly paycheck income</label><input type="text" inputmode="decimal" data-path="budget.school.income" data-t="n" data-re="1" value="${b.income}"><label class="f">How often you get paid</label><select data-path="payFreq" data-t="s" data-re="1">${FREQS.map((o) => `<option value="${o[0]}" ${S.payFreq === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select><p class="muted small">Bonus money like tips is logged separately and never counted as income.</p>`);
     else h += card(mahi() ? 'Toyota co op pay' : 'Summer job pay', `<label class="f">Pay per check</label><input type="text" inputmode="decimal" data-path="budget.summer.pay" data-t="n" data-re="1" value="${b.pay || ''}"><label class="f">How often</label><select data-path="budget.summer.freq" data-t="s" data-re="1">${[['weekly', 'Weekly'], ['biweekly', 'Every two weeks'], ['semimonthly', 'Twice a month'], ['monthly', 'Monthly']].map((o) => `<option value="${o[0]}" ${b.freq === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select><p class="muted">About ${fm(incomeOf('summer'))} a month.</p>`);
     if (m === 'summer') h += card('Summer tracking', `<label class="check"><input type="checkbox" data-act="toggleSummerPay" ${S.summerByPay !== false ? 'checked' : ''}>Follow each paycheck instead of a weekly limit</label><p class="muted small">On, Home shows where each paycheck goes until the next one, with no hard weekly limit. Off, summer uses the weekly limit below, like the school year.</p>`);
@@ -1704,7 +1793,7 @@
     } else if (step === 'extras') {
       body = `<p class="muted">Optional. You can change this any time in Settings, under Extras.</p><input type="hidden" name="ex" value="1"><label class="item row check"><input type="checkbox" name="oil" ${extraOn('oil') ? 'checked' : ''}><span><span class="t">Track my car's oil use</span><br><span class="muted small">Reminds you to check the oil, logs each top off, and graphs how fast your car uses it. Works for any car. You add your car after setup.</span></span></label>`;
     } else {
-      const inc = incomeOf(S.mode), sp = plannedSpend(), sv = plannedSavings(), left = C.round2(inc - sp - sv), gaps = setupGaps();
+      const inc = incomeOf(S.mode), sp = plannedSpend(), sv = plannedSavings(), left = C.round2(inc - sp - sv - cardPayoffTotal()), gaps = setupGaps();
       body = `<div class="card inset"><div class="row"><span>Monthly income</span><b>${fm(inc)}</b></div><div class="row"><span>Spending plan</span><b>${fm(sp)}</b></div><div class="row"><span>Savings plan</span><b>${fm(sv)}</b></div><div class="row"><span>${left < 0 ? 'Over plan by' : 'Left over to savings'}</span><b class="${left < 0 ? 'r' : 'g'}">${fm(left)}</b></div></div>` +
         (left < 0 ? '<p class="small r">Your plan spends more than you make. Go Back and trim something.</p>' : '') +
         (gaps.length ? '<p class="label mt">Still missing</p>' + gaps.map((x) => `<p class="small y">${x[0]}</p>`).join('') : '') +
@@ -1978,6 +2067,24 @@
       if (fd.get('toChk')) { const a = S.accounts.find((x) => x.type === 'checking'); if (a) { a.balance = C.round2((a.balance || 0) + amount); pc.chk = a.id; } }
       save(); closeSheet(); render(); toast('Paycheck logged');
     },
+    cardplan(fd) {
+      const a = S.accounts.find((x) => x.id === fd.get('id')); if (!a) { closeSheet(); return; }
+      const plan = fd.get('plan') || '', months = Math.max(1, Math.min(120, Math.round(C.num(fd.get('months'))) || 12)), apr = Math.max(0, Math.min(100, C.round2(C.num(fd.get('apr')))));
+      const due = Math.round(C.num(fd.get('dueDay'))), mp = C.round2(C.num(fd.get('minPay'))), mk = C.monthKey(C.today());
+      if (plan === 'payoff' && (a.plan !== 'payoff' || a.payMonths !== months || !a.payStart)) { a.payStart = mk; a.payMonths = months; }
+      a.plan = plan; a.apr = apr || 0; a.minPay = mp > 0 ? mp : 0; a.dueDay = due >= 1 && due <= 31 ? due : 0;
+      save(); closeSheet(); render(); toast(plan ? 'Plan saved' : 'Plan removed');
+    },
+    cardcheck(fd) {
+      const a = S.accounts.find((x) => x.id === fd.get('id')); if (!a) { closeSheet(); return; }
+      const bal = C.round2(C.num(fd.get('balance'))); if (!(bal >= 0)) { toast('Enter the balance'); return; }
+      const min = C.round2(C.num(fd.get('min'))), mk = C.monthKey(C.today()), prev = (a.hist || []).filter((x) => x.mk !== mk).sort((x, y) => (x.mk < y.mk ? -1 : 1)).pop() || null;
+      if (min > 0) a.minPay = min;
+      a.balance = bal; a.hist = (a.hist || []).filter((x) => x.mk !== mk);
+      const r = cardPlanRows(mk).rows.find((x) => x.a.id === a.id);
+      a.hist.push({ mk, date: C.today(), bal, req: r ? r.req : 0 }); a.hist = a.hist.sort((x, y) => (x.mk < y.mk ? -1 : 1)).slice(-36);
+      save(); closeSheet(); render(); cardResult(a.id, prev);
+    },
     paycard(fd) {
       const c = S.accounts.find((x) => x.id === fd.get('id')), src = S.accounts.find((x) => x.id === fd.get('from'));
       const amt = C.round2(C.num(fd.get('amount')));
@@ -2210,7 +2317,7 @@
     },
     payCard(d) {
       const c = S.accounts.find((x) => x.id === d.id), srcs = S.accounts.filter((a) => a.type !== 'card');
-      openSheet(`<h2>Paid ${esc(c.name)}</h2><form data-form="paycard"><input type="hidden" name="id" value="${c.id}"><label class="f">Amount paid</label><input class="amount" type="text" inputmode="decimal" name="amount" value="${(c.balance || 0).toFixed(2)}" autocomplete="off"><label class="f">Paid from</label><select name="from">${srcs.map((a) => `<option value="${a.id}" ${a.type === payType() ? 'selected' : ''}>${esc(a.name)}${a.last4 ? ' ' + esc(a.last4) : ''}</option>`).join('')}<option value="">Somewhere else</option></select><label class="f">Date</label><input type="date" name="date" value="${C.today()}"><p class="muted small">Lowers what the card owes and takes it out of the account you pick.</p><div class="btns"><button class="btn" type="button" data-act="closeSheet">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>`);
+      openSheet(`<h2>Paid ${esc(c.name)}</h2><form data-form="paycard"><input type="hidden" name="id" value="${c.id}"><label class="f">Amount paid</label><input class="amount" type="text" inputmode="decimal" name="amount" value="${(isFinite(parseFloat(d.amt)) ? parseFloat(d.amt) : (c.balance || 0)).toFixed(2)}" autocomplete="off"><label class="f">Paid from</label><select name="from">${srcs.map((a) => `<option value="${a.id}" ${a.type === payType() ? 'selected' : ''}>${esc(a.name)}${a.last4 ? ' ' + esc(a.last4) : ''}</option>`).join('')}<option value="">Somewhere else</option></select><label class="f">Date</label><input type="date" name="date" value="${C.today()}"><p class="muted small">Lowers what the card owes and takes it out of the account you pick.</p><div class="btns"><button class="btn" type="button" data-act="closeSheet">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>`);
     },
     toggleAutoBal(d, el) { S.autoBal = el.checked; if (S.autoBal) S.balSince = C.today(); save(); render(); toast(S.autoBal ? 'Purchases from today on will update balances' : 'Automatic balances off'); },
     coverSheet(d) {
@@ -2248,6 +2355,8 @@
     tour() { ui.tourI = 0; tour(); },
     tourNext() { ui.tourI = (ui.tourI || 0) + 1; tour(); },
     tourEnd() { ui.tourI = 0; S.tourDone = true; save(); closeSheet(); },
+    cardPlan(d) { cardPlanSheet(d.id); },
+    cardCheck(d) { cardCheckSheet(d.id); },
     todoLater(d) { S.dismissed['todo' + d.k + C.today()] = true; save(); render(); },
     todoSkip(d) { S.dismissed['todo' + d.k] = true; save(); render(); toast('Got it. The app will look for your next payday.'); },
     balDone() { S.balCheck = C.monthKey(C.today()); save(); render(); toast('Nice. Fix any balance in Cards and balances if it was off.'); },
@@ -3458,6 +3567,12 @@
   function dataCheck() {
     const t = C.today(), out = [], label = (e) => esc(e.note || catName(e.cat)) + ', ' + fm(e.amount) + (DATE_RE.test(e.date || '') ? ' on ' + C.shortDate(e.date) : '');
     const add = (k, sev, text, btn, act, data) => { if (sev === 'y' && S.dismissed['chk' + k]) return; out.push({ k, sev, text, btn, act, data: data || {} }); };
+    S.accounts.forEach((a) => {
+      if (a.type !== 'card' || !a.plan) return;
+      if (a.plan === 'payoff' && !(a.payMonths >= 1 && a.payMonths <= 120)) add('cpm' + a.id, 'r', `${esc(a.name)} is set to pay off over a number of months that does not make sense.`, 'Fix it', 'cardPlan', { id: a.id });
+      if (a.apr < 0 || a.apr > 100) add('cpa' + a.id, 'r', `${esc(a.name)} has an interest rate that does not make sense.`, 'Fix it', 'cardPlan', { id: a.id });
+      if (a.dueDay && !(a.dueDay >= 1 && a.dueDay <= 31)) add('cpd' + a.id, 'r', `${esc(a.name)} has a due day that is not a real day of the month.`, 'Fix it', 'cardPlan', { id: a.id });
+    });
     const ids = new Set(S.expenses.map((e) => e.id));
     S.expenses.forEach((e) => {
       const edit = ['Fix it', 'editExp', { id: e.id }];

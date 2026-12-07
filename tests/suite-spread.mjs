@@ -4,7 +4,7 @@ const T = new Date(); const dow = T.getDay();
 const ws = day(-dow);            // this week's Sunday
 const w1 = day(-dow - 21), w2 = day(-dow - 14), w3 = day(-dow - 7); // three earlier weeks
 const X = (id, date, amount) => ({ id, date, amount, cat: 'food', note: 'Lunch ' + id, account: 'chk', source: 'manual' });
-const base = (extra) => Object.assign({ persona: 'blank', setupDone: true, setupV: 2, tourDone: true, logSeen: 999, lastBackup: today, overCarryInit: true, overCarry: true, overSince: w1, budget: undefined }, extra);
+const base = (extra) => Object.assign({ persona: 'blank', setupDone: true, setupV: 2, tourDone: true, logSeen: 999, lastBackup: today, overCarryInit: true, overCarry: true, overSettle: false, overSince: w1, budget: undefined }, extra);
 const limit = async () => ev(`(()=>{const t=document.body.textContent.match(/of \\$([\\d,.]+) spent/); return t ? parseFloat(t[1].replace(/,/g,'')) : null;})()`);
 await start();
 // Weekly money is 60 on the blank setup, so base the checks on what the app says its own weekly money is.

@@ -1,5 +1,24 @@
 [
   {
+    "v": 55,
+    "date": "2026-12-06",
+    "title": "Credit card payoff",
+    "items": [
+      {
+        "type": "new",
+        "text": "New Card payoff page in More. Give each credit card a plan: pay the full statement, or pay it off over a number of months. Add the interest rate and minimum payment if you know them."
+      },
+      {
+        "type": "new",
+        "text": "On a card's due day, Home asks for your balance. The app compares it with last time, tells you how much of the change is new spending, and says what to pay. If your balance went up, the payment goes up so you still finish on time."
+      },
+      {
+        "type": "new",
+        "text": "With more than one card, say how much you can put toward cards each month. Minimums are paid first, then the plans, and extra goes to the card with the highest interest. The total shows as Card payoff in your plan check."
+      }
+    ]
+  },
+  {
     "v": 54,
     "date": "2026-12-05",
     "title": "Summer by paycheck, and a mode tag",
