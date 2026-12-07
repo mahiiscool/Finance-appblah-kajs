@@ -1,5 +1,16 @@
 [
   {
+    "v": 57,
+    "date": "2026-12-07",
+    "title": "New month note",
+    "items": [
+      {
+        "type": "new",
+        "text": "In the first week of a new month, Home now says when last month's overspending was covered by savings, or when last week's leftover does not roll over, so it is clear why your weekly money starts fresh."
+      }
+    ]
+  },
+  {
     "v": 56,
     "date": "2026-12-07",
     "title": "Card payoff on Home",

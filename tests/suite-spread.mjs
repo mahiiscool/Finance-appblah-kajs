@@ -27,4 +27,15 @@ check(Math.abs((await limit()) - (fw - 20)) < 0.02, 'three week mode takes back 
 // Cap: a huge overspend never takes more than half the weekly money in a week, the rest is covered by savings
 await fresh(base({ overSince: w3, expenses: [X('a', w3, fw + 1000)], overSpread: 3 }));
 check(Math.abs((await limit()) - fw / 2) < 0.02, 'capped at half of weekly money');
+// First week of a new month says last month's overspending was covered by savings
+{
+  const mo = (d) => d.slice(0, 7), sun = (o) => day(-dow + 7 * o);
+  let o = 0; while (o > -8 && mo(sun(o)) === mo(sun(o - 1))) o--;
+  const prevSun = sun(o - 1);
+  await fresh({ persona: 'blank', setupDone: true, setupV: 2, tourDone: true, logSeen: 999, lastBackup: today, overCarry: true, overSince: prevSun, expenses: [X('z', prevSun, fw + 60)] });
+  await click('[data-act=tab][data-t=budget]');
+  for (let i = 0; i > o; i--) await click('[data-act=wnav][data-d="-1"]');
+  const t2 = await ev('document.body.textContent');
+  check(/covered by savings, so it does not carry into this month/.test(t2), 'first week of a month explains that last month was covered by savings');
+}
 finish();

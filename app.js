@@ -262,7 +262,7 @@
   }
   // The weekly spending money card, used on Home and in Budget > Week.
   function weekHero(ws, isNow) {
-    const base = fwAt(ws), we = C.addDays(ws, 6), fw = weekLimit(ws), sp = weekSpend(ws), left = C.round2(fw - sp), pct = fw > 0 ? sp / fw : (fw < 0 || sp > 0 ? 1 : 0);
+    const base = fwAt(ws), we = C.addDays(ws, 6), fw = weekLimit(ws), drop = lastDrop, sp = weekSpend(ws), left = C.round2(fw - sp), pct = fw > 0 ? sp / fw : (fw < 0 || sp > 0 ? 1 : 0);
     const t = C.today(), days = daysToSunday();
     const today = sum(S.expenses.filter((e) => counted(e) && isFlex(e.cat) && e.date === t), (e) => e.amount);
     let h = ring(pct, C.status(pct), fm(left), left < 0 ? 'over' : isNow ? 'left this week' : 'left that week');
@@ -274,6 +274,7 @@
     if (cv) h += `<p class="tc muted small">Includes ${fm(cv)} covered by savings.</p>`;
     if (fw - cv > base) h += `<p class="tc muted small">Includes ${fm(fw - cv - base)} rolled over from earlier weeks.</p>`;
     else if (fw - cv < base) h += `<p class="tc small y">${fm(base - fw + cv)} taken out to cover overspending from earlier weeks.</p>`;
+    if (drop) h += `<p class="tc muted small">${drop.before < 0 ? (drop.after < 0 ? 'Savings covered ' + fm(drop.after - drop.before) + ' of last month\'s overspending. ' + fm(-drop.after) + ' still carries here.' : 'Last month\'s overspending of ' + fm(-drop.before) + ' was covered by savings, so it does not carry into this month.') : 'The ' + fm(drop.before) + ' left over from last week does not roll into a new month. It counts as saved.'}</p>`;
     const need = coverNeed(ws);
     if (isNow && need >= 1 && (fw <= 0 || sp - fw >= base / 2 || base - fw >= base / 2)) h += `<button class="mt btn" data-act="coverSheet" data-ws="${ws}">Cover ${fm(need)} with savings</button>`;
     return h;
@@ -607,7 +608,10 @@
   const perCheck = () => (S.mode === 'summer' ? S.budget.summer.pay || 0 : C.round2(incomeOf('school') / PER_MONTH[payFreq()]));
   // Weekly spending money limit. Unspent money carries forward when rollover is on (up to one week's worth),
   // and overspending carries forward as a smaller limit next week when overspend carry is on.
+  // What a new month cleared from last month's carry, for the first week of a month. Read right after weekLimit.
+  let lastDrop = null;
   function weekLimit(ws) {
+    lastDrop = null;
     const base = fwAt(ws);
     const rs = S.rollover && S.rollSince ? C.weekStart(S.rollSince) : null;
     const os = S.overCarry && S.overSince ? C.weekStart(S.overSince) : null;
@@ -624,8 +628,10 @@
     // Unspent money never rolls into a new month: what is left at month end already counts as saved.
     const settle = (mk) => {
       if (prevMk && mk !== prevMk) {
+        const before = carry;
         if (carry > 0) carry = 0;
         else if (carry < 0 && S.overSettle !== false) { const lv = leftoverOf(prevMk); carry = lv >= 0 || offOf(prevMk) || S.shortFromSav !== false ? 0 : Math.max(carry, lv); }
+        lastDrop = before !== carry ? { before, after: carry } : null;
       }
       prevMk = mk;
     };
@@ -639,6 +645,7 @@
       else if (left < 0) { carry = os && w >= os ? nc : 0; k = N; }
       else { carry = nc; k = Math.max(1, k - 1); }
     }
+    lastDrop = null;
     settle(C.monthKey(ws));
     let inst = carry;
     if (N > 1 && carry < 0) inst = payback(carry, base).i;
