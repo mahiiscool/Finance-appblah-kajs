@@ -709,8 +709,8 @@
       add('nbq' + c.id, `Your budget has ${fm(budgetOf().amounts[c.id] || 0)} a month for <b>${esc(c.name)}</b>. Is that a bill that comes out by itself every month?`, 'nbAuto', 'Yes, autopay', { id: c.id }, '', 'No, I log it myself', 'nbSkip', { id: c.id }));
     // A card with a plan: ask for the balance on its due day, until answered.
     S.accounts.filter((a) => a.type === 'card' && a.plan && a.dueDay).forEach((a) => {
-      const due = dueDate(mk, a.dueDay), lc = lastCheck(a);
-      if (due <= t && !(lc && lc.mk === mk)) add('cc' + a.id + mk, `Your <b>${esc(a.name)}</b> payment is due ${due === t ? 'today' : 'since ' + C.shortDate(due)}. ${a.plan === 'full' ? 'What is your statement balance?' : 'What is your balance right now?'}`, 'cardCheck', 'Enter it', { id: a.id }, 'y');
+      const nd = cardNextDue(a), n = C.daysBetween(t, nd.date);
+      if (n <= 14) add('cc' + a.id + nd.dm, `Your <b>${esc(a.name)}</b> payment is due ${n === 0 ? 'today' : n < 0 ? 'since ' + C.shortDate(nd.date) : n === 1 ? 'tomorrow' : 'in ' + n + ' days, ' + C.shortDate(nd.date)}. ${a.plan === 'full' ? 'What is your statement balance?' : 'What is your balance right now?'} Keep autopay on for at least the minimum, in case you miss this.`, 'cardCheck', 'Enter it', { id: a.id }, 'y');
     });
     // No paycheck logged yet: find out when payday is, then remind on that day.
     if (S.setupDone && !(S.paychecks || []).length) {
@@ -778,10 +778,11 @@
     return card('To do', items.map((x) => `<div class="item"><p class="${x.cls || ''}">${x.text}</p><div class="btns"><button class="btn small primary" data-act="${x.act}" ${Object.entries(x.data).map(([k, v]) => `data-${k}="${esc(String(v))}"`).join(' ')}>${x.btn}</button>${x.skip ? `<button class="btn small" data-act="${x.skipAct || 'todoSkip'}" ${x.skipAct ? Object.entries(x.skipData || {}).map(([k, v]) => `data-${k}="${esc(String(v))}"`).join(' ') : `data-k="${esc(x.k)}"`}>${x.skip}</button>` : ''}<button class="btn small" data-act="todoLater" data-k="${esc(x.k)}">Later</button></div></div>`).join(''));
   }
   // ---------- Home layout: which cards show on Home, and in what order ----------
-  const HOME_DEFAULT = ['trip', 'week', 'gas', 'todo', 'oil', 'sunday', 'setup', 'cardwarn', 'recent', 'bills', 'savings', 'owed', 'nextbill', 'streak', 'links'];
+  const HOME_DEFAULT = ['trip', 'week', 'gas', 'todo', 'oil', 'sunday', 'setup', 'cardwarn', 'cardpay', 'recent', 'bills', 'savings', 'owed', 'nextbill', 'streak', 'links'];
   const HOME_NAMES = {
     trip: ['Trip mode', 'Shows before and during a trip, and a recap after'],
     week: ['Spending money this week', 'The ring and what you have left to spend'],
+    cardpay: ['Card payoff', 'What to pay on cards you are paying off and what you still save after'],
     gas: ['Gas this month', 'Fill ups and your gas budget'],
     todo: ['To do reminders', 'Paychecks, bills, backups, and other things that need you'],
     oil: ['Oil', 'Only shows when Oil top offs is on in Settings'],
@@ -856,6 +857,15 @@
         const gaps = setupGaps();
         if (gaps.length) h += card('Still missing', gaps.map((x) => `<button class="mrow" data-act="openMore" data-v="${x[1]}"><span>${x[0]}</span><span class="chev">&rsaquo;</span></button>`).join('') + '<button class="mt btn small" data-act="dismissGaps">Hide for this month</button>');
       }
+        return h;
+      },
+      cardpay: () => {
+        let h = '';
+        const pl = cardPlanRows();
+        if (pl.rows.length) {
+          const im = cardImpact();
+          h += card('Card payoff', pl.rows.map((r) => { const nd = r.a.dueDay ? cardNextDue(r.a) : null; return `<div class="row item"><span>${esc(r.a.name)}${nd ? '<br><span class="muted small">due ' + C.shortDate(nd.date) + '</span>' : ''}</span><b>${fm(r.pay)} <span class="muted small">a month</span></b></div>`; }).join('') + `<div class="row mt8"><span>Counted in your plan</span><b>${fm(pl.total)}</b></div>${pl.short > 0 ? `<p class="small y">${fm(pl.short)} short of what the plans need, so cards take longer.</p>` : ''}` + impactLine(im) + '<button class="mt8 btn small" data-act="openMore" data-v="cardPayoff">Card payoff</button>');
+        }
         return h;
       },
       cardwarn: () => {
@@ -1140,7 +1150,7 @@
     ['How your month adds up', 'Budget, Month, Month result shows the math. What you saved = the paychecks you logged that month, minus your bills (autopay ones count by themselves), minus everything you logged (gas, haircut, weekly money, and the rest). Spending less than the budget on gas or anything else counts as saved. A paycheck counts in the month it lands in your bank, even if the work was last month. It also shows a typical month: your usual income minus your whole budget, so you can see if this month was better or worse. If a month cost more than you made, the 1st tells you to pull the difference from savings.', [['See this month', 'bview', { v: 'month', go: 1 }]]],
     ['The To do card', 'Home shows a To do card when something needs you: a paycheck to log, a bill past due, a refund you are waiting on, a backup. Tap the button to do it, or Later to hide it until tomorrow. If a payday really had no paycheck, tap No paycheck. The app keeps track so you do not have to.', []],
     ['Summer budget', 'Tap the School year or Summer tag under the date on Home to switch. In summer the app follows each paycheck until the next one instead of a weekly limit: what is left of it, spending money versus bills, where it went, and about how much you spend a week. Past paychecks shows every earlier one. You can turn this off in Budget and income if you want the weekly limit back.', [['Budget and income', 'openMore', { v: 'budgetEdit' }]]],
-    ['Card payoff', 'More, Card payoff. Give each credit card a plan: pay the full statement each month, or pay it off over a number of months (add the interest rate and minimum payment if you know them). On the card\'s due day the app asks for your balance, compares it with last time, and tells you what to pay. If the balance went up, the payment goes up so you still finish on time. With more than one card, set what you can put toward cards each month. Minimums are paid first, then the plans, and extra goes to the highest interest card. The Card payoff line shows in your plan check.', [['Card payoff', 'openMore', { v: 'cardPayoff' }]]],
+    ['Card payoff', 'More, Card payoff. Give each credit card a plan: pay the full statement each month, or pay it off over a number of months (add the interest rate and minimum payment if you know them). Two weeks before the due day the app asks for your balance, compares it with last time, and tells you what to pay. If the balance went up, the payment goes up so you still finish on time. With more than one card, set what you can put toward cards each month. Minimums are paid first, then the plans, and extra goes to the highest interest card. The Card payoff line shows in your plan check.', [['Card payoff', 'openMore', { v: 'cardPayoff' }]]],
     ['Going over', 'If you spend more than your weekly money, next week starts with that much less. To spread it out instead, pick 2, 3, or 4 weeks under Pay it back over in Budget and income, under Rollover. Each week takes back an equal share, never more than half of your weekly money. Go over again and it spreads the new total out again, and anything that does not fit in those weeks is covered by your savings. If a week goes really bad, use Cover with savings on Home. You can turn this off under Rollover too.', []],
     ['The 1st of the month', 'On the 1st, Home looks at last month: the paychecks you logged versus what the month really cost (your bills plus everything you logged). If you came up short, it tells you exactly how much to pull from savings. Tap I pulled it and your balances update. If a bill was never checked off, it tells you, so the number is right.', [['See this month', 'bview', { v: 'month', go: 1 }]]],
     ['Refunds and returns', 'Returned something? Open that purchase and tick I returned this, waiting on the refund. Home reminds you until it comes back. When it does, tap It came and the money goes back where the purchase came from: your week, the trip fund, or what a friend owes you.', []],
@@ -1290,6 +1300,17 @@
     return { rows, need, mins, avail, short: C.round2(Math.max(0, need - avail)), total: C.round2(sum(rows, (r) => r.pay)) };
   }
   const cardPayoffTotal = () => cardPlanRows().total;
+  // The payment a card is working toward: this month's until you have answered for it, then next month's.
+  function cardNextDue(a) {
+    const mk = C.monthKey(C.today()), lc = lastCheck(a), dm = lc && lc.mk >= mk ? C.shiftMonthKey(mk, 1) : mk;
+    return { dm, date: dueDate(dm, a.dueDay || 1) };
+  }
+  // The monthly plan after card payoff: what is left to save.
+  function cardImpact() {
+    const m = S.mode, inc = incomeOf(m), sp = plannedSpend(), sv = plannedSavings(), cp = cardPayoffTotal(), left = C.round2(inc - sp - sv - cp);
+    return { inc, sp, sv, cp, left, saved: C.round2(sv + left) };
+  }
+  const impactLine = (im) => im.left < 0 ? `<p class="small r">After this, your plan is over by ${fm(-im.left)} a month. Lower your card budget, your savings, or your spending.</p>` : `<p class="small g">After paying your cards you still save about ${fm(im.saved)} a month.</p>`;
   function CardPayoffView() {
     const cards = S.accounts.filter((a) => a.type === 'card'), mk = C.monthKey(C.today()), pl = cardPlanRows(mk);
     let h = back() + `<h1 class="title">Card payoff</h1><div class="sub">Pay cards down in a set number of months</div>`;
@@ -1313,7 +1334,7 @@
   }
   function cardCheckSheet(id) {
     const a = S.accounts.find((x) => x.id === id); if (!a) return;
-    openSheet(`<h2>${esc(a.name)} balance</h2><p class="muted">${a.plan === 'full' ? 'The statement balance you need to pay.' : 'What the card owes right now, from your bank or card app.'}</p><form data-form="cardcheck"><input type="hidden" name="id" value="${a.id}"><label class="f">${a.plan === 'full' ? 'Statement balance' : 'Balance'}</label><input class="amount" type="text" inputmode="decimal" name="balance" value="${(a.balance || 0).toFixed(2)}" autocomplete="off">${a.plan === 'payoff' ? `<label class="f">Minimum payment</label><input type="text" inputmode="decimal" name="min" value="${a.minPay || ''}" placeholder="Optional">` : ''}<div class="btns"><button class="btn" type="button" data-act="closeSheet">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>`);
+    openSheet(`<h2>${esc(a.name)} balance</h2><p class="muted">${a.plan === 'full' ? 'The statement balance you need to pay.' : 'What the card owes right now, from your bank or card app.'}</p><form data-form="cardcheck"><input type="hidden" name="id" value="${a.id}"><input type="hidden" name="dm" value="${cardNextDue(a).dm}"><label class="f">${a.plan === 'full' ? 'Statement balance' : 'Balance'}</label><input class="amount" type="text" inputmode="decimal" name="balance" value="${(a.balance || 0).toFixed(2)}" autocomplete="off">${a.plan === 'payoff' ? `<label class="f">Minimum payment</label><input type="text" inputmode="decimal" name="min" value="${a.minPay || ''}" placeholder="Optional">` : ''}<div class="btns"><button class="btn" type="button" data-act="closeSheet">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>`);
   }
   // What to do after a check in: how it changed since last time and what to pay now.
   function cardResult(id, prev) {
@@ -1332,7 +1353,7 @@
           const intr = C.round2(prev.bal * (a.apr || 0) / 1200), newc = C.round2(bal - (prev.bal + intr - paid)), ch = C.round2(bal - prev.bal);
           cmp = `<div class="row"><span>Last check in</span><b>${fm(prev.bal)}</b></div><div class="row"><span>Now</span><b>${fm(bal)}</b></div><p class="${ch > 0 ? 'r' : 'g'}">${ch === 0 ? 'No change.' : (ch > 0 ? 'Up ' : 'Down ') + fm(Math.abs(ch)) + ' since last time.'}</p>` + (paid > 0 ? `<p class="muted small">You paid ${fm(paid)} since then.</p>` : '') + (newc >= 1 ? `<p class="small y">About ${fm(newc)} of it is new spending${intr >= 1 ? ' on top of about ' + fm(intr) + ' interest' : ''}, so the payment is adjusted.</p>` : '') + (prev.req && Math.abs(prev.req - r.req) >= 0.5 ? `<p class="muted small">Plan payment was ${fm(prev.req)}, now ${fm(r.req)}.</p>` : '');
         }
-        h = cmp + `<p class="big mt8">Pay ${fm(r.pay)}</p><p class="muted">${r.ml} month${r.ml === 1 ? '' : 's'} left in your plan${r.mo ? ', done around ' + C.monthName(C.shiftMonthKey(mk, r.mo)) : ''}.</p>` + (r.pay < r.req - 0.005 ? `<p class="small y">The plan needs ${fm(r.req)}. At ${fm(r.pay)} it takes ${r.mo ? r.mo + ' months' : 'forever, since it is barely more than the interest'}.</p>` : '') + `<div class="btns"><button class="btn" data-act="closeSheet">Later</button><button class="btn primary" data-act="payCard" data-id="${a.id}" data-amt="${r.pay}">I paid it</button></div>`;
+        h = cmp + `<p class="big mt8">Pay ${fm(r.pay)}</p><p class="muted">${r.ml} month${r.ml === 1 ? '' : 's'} left in your plan${r.mo ? ', done around ' + C.monthName(C.shiftMonthKey(mk, r.mo)) : ''}.</p>` + (r.pay < r.req - 0.005 ? `<p class="small y">The plan needs ${fm(r.req)}. At ${fm(r.pay)} it takes ${r.mo ? r.mo + ' months' : 'forever, since it is barely more than the interest'}.</p>` : '') + impactLine(cardImpact()) + `<div class="btns"><button class="btn" data-act="closeSheet">Later</button><button class="btn primary" data-act="payCard" data-id="${a.id}" data-amt="${r.pay}">I paid it</button></div>`;
       }
     }
     openSheet(`<h2>${esc(a.name)}</h2>` + h);
@@ -2073,15 +2094,15 @@
       const due = Math.round(C.num(fd.get('dueDay'))), mp = C.round2(C.num(fd.get('minPay'))), mk = C.monthKey(C.today());
       if (plan === 'payoff' && (a.plan !== 'payoff' || a.payMonths !== months || !a.payStart)) { a.payStart = mk; a.payMonths = months; }
       a.plan = plan; a.apr = apr || 0; a.minPay = mp > 0 ? mp : 0; a.dueDay = due >= 1 && due <= 31 ? due : 0;
-      save(); closeSheet(); render(); toast(plan ? 'Plan saved' : 'Plan removed');
+      save(); closeSheet(); render(); if (plan === 'payoff' && a.balance > 0) cardResult(a.id, null); else toast(plan ? 'Plan saved' : 'Plan removed');
     },
     cardcheck(fd) {
       const a = S.accounts.find((x) => x.id === fd.get('id')); if (!a) { closeSheet(); return; }
       const bal = C.round2(C.num(fd.get('balance'))); if (!(bal >= 0)) { toast('Enter the balance'); return; }
-      const min = C.round2(C.num(fd.get('min'))), mk = C.monthKey(C.today()), prev = (a.hist || []).filter((x) => x.mk !== mk).sort((x, y) => (x.mk < y.mk ? -1 : 1)).pop() || null;
+      const dmv = String(fd.get('dm') || ''), mk = /^\d{4}-\d{2}$/.test(dmv) ? dmv : C.monthKey(C.today()), min = C.round2(C.num(fd.get('min'))), prev = (a.hist || []).filter((x) => x.mk !== mk).sort((x, y) => (x.mk < y.mk ? -1 : 1)).pop() || null;
       if (min > 0) a.minPay = min;
       a.balance = bal; a.hist = (a.hist || []).filter((x) => x.mk !== mk);
-      const r = cardPlanRows(mk).rows.find((x) => x.a.id === a.id);
+      const r = cardPlanRows(C.monthKey(C.today())).rows.find((x) => x.a.id === a.id);
       a.hist.push({ mk, date: C.today(), bal, req: r ? r.req : 0 }); a.hist = a.hist.sort((x, y) => (x.mk < y.mk ? -1 : 1)).slice(-36);
       save(); closeSheet(); render(); cardResult(a.id, prev);
     },

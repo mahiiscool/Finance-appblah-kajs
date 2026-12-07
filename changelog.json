@@ -1,5 +1,24 @@
 [
   {
+    "v": 56,
+    "date": "2026-12-07",
+    "title": "Card payoff on Home",
+    "items": [
+      {
+        "type": "new",
+        "text": "Home now has a Card payoff card: what to pay on each card, when it is due, and how much you still save each month after paying them. If it is more than your plan can cover, it tells you."
+      },
+      {
+        "type": "new",
+        "text": "The app now asks for your card balance two weeks before the due day, and reminds you to keep autopay on for at least the minimum, just in case you miss it."
+      },
+      {
+        "type": "new",
+        "text": "Set a plan on a card and the app shows right away what to pay and what it does to your monthly plan."
+      }
+    ]
+  },
+  {
     "v": 55,
     "date": "2026-12-06",
     "title": "Credit card payoff",

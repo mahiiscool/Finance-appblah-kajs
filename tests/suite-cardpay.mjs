@@ -1,5 +1,5 @@
 // Credit card payoff: plan math, due day question, comparison with last time, several cards, plan check line.
-import { start, ev, check, click, text, saved, fresh, finish, today, mAgo } from './cdp.mjs';
+import { start, ev, check, click, text, saved, fresh, finish, today, mAgo, day } from './cdp.mjs';
 const cur = today.slice(0, 7), dd = +today.slice(8), prevMk = mAgo(1, 1).slice(0, 7);
 const chk = { id: 'chk', name: 'Checking', last4: '', type: 'checking', balance: 5000 };
 const card = (id, name, extra) => Object.assign({ id, name, last4: '', type: 'card', balance: 1200, plan: 'payoff', apr: 0, payMonths: 12, payStart: cur, dueDay: dd }, extra || {});
@@ -29,6 +29,17 @@ check(/Up\s*\$100\.00/.test(t) && /Pay\s*\$108\.33/.test(t) && /was \$100\.00, n
 let S = await saved(); const a = S.accounts.find((x) => x.id === 'c1');
 check(a.balance === 1300 && a.hist.some((h) => h.mk === cur && h.bal === 1300), 'balance and check in saved');
 await fresh(base([chk, card('c1', 'Visa')]));
+
+// Reminder starts 14 days before the due day, with the autopay tip
+const dueIn = (n) => { const d = day(n); const answered = d.slice(0, 7) !== cur; return card('c1', 'Visa', { dueDay: +d.slice(8), hist: answered ? [{ mk: cur, date: today, bal: 1200, req: 100 }] : [] }); };
+await fresh(base([chk, dueIn(14)]));
+t = await text(); check(/payment is due in 14 days/.test(t) && /autopay on for at least the minimum/.test(t), 'asks 14 days before the due day and tells you to keep autopay on');
+await fresh(base([chk, dueIn(15)]));
+check(!/payment is due/.test(await text()), 'does not ask 15 days before');
+
+// Home shows the plan and what you still save
+await fresh(base([chk, card('c1', 'Visa', { dueDay: 0 })]));
+t = await text(); check(/Card payoff/.test(t) && /you still save about|over by/.test(t), 'Home shows card payoff and what is left to save');
 
 // Two cards share a budget: minimums first, then plans, extra to the highest interest
 await fresh(base([chk, card('a', 'High', { balance: 1000, apr: 25, dueDay: 0 }), card('b', 'Low', { balance: 1000, apr: 10, dueDay: 0 })], { cardBudget: 400 }));
