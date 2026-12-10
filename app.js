@@ -601,7 +601,7 @@
 
   // Balances follow purchases logged on or after the day automatic balances started.
   function applyBal(e) {
-    if (!S.autoBal || e.bal || e.noBal || !S.balSince || e.date < S.balSince) return;
+    if (!S.autoBal || !extraOn('cards') || e.bal || e.noBal || !S.balSince || e.date < S.balSince) return;
     const a = S.accounts.find((x) => x.id === e.account); if (!a) return;
     const d = a.type === 'card' ? e.amount : -e.amount;
     a.balance = C.round2((a.balance || 0) + d); e.bal = { id: a.id, d };
@@ -676,7 +676,7 @@
     if (!incomeOf(S.mode)) g.push(['Add your income', 'budgetEdit']);
     if (nd) g.push([nd + ' bill' + (nd === 1 ? ' has' : 's have') + ' no due day', 'bills']);
     if (!budgetOf().foodWeek) g.push(['Set your weekly spending money', 'budgetEdit']);
-    if (!S.accounts.some((a) => a.balance)) g.push(['Enter your account balances', 'cards']);
+    if (extraOn('cards') && !S.accounts.some((a) => a.balance)) g.push(['Enter your account balances', 'cards']);
     return g;
   }
 
@@ -701,12 +701,12 @@
     switch (ui.tab) {
       case 'home': body = Home(); break;
       case 'budget': body = BudgetTab(); break;
-      case 'ious': body = IOUs(); break;
+      case 'ious': body = extraOn('ious') ? IOUs() : Home(); break;
       case 'goals': body = Goals(); break;
       default: body = More();
     }
     if (updateReady && !ui.updLater) body = UPDBAR + body;
-    const tabs = [['home', 'Home', ICON.home], ['budget', 'Budget', ICON.chart], ['add'], ['ious', 'IOUs', ICON.people], ['goals', 'Goals', ICON.target], ['more', 'More', ICON.more]];
+    const tabs = [['home', 'Home', ICON.home], ['budget', 'Budget', ICON.chart], ['add'], ['ious', 'IOUs', ICON.people], ['goals', 'Goals', ICON.target], ['more', 'More', ICON.more]].filter((x) => x[0] !== 'ious' || extraOn('ious'));
     $('#app').innerHTML = `<div class="screen">${body}</div>` +
       `<nav class="tabbar">${tabs.map((t) => t[0] === 'add' ? '<button class="addtab" data-act="add" aria-label="Add expense"><span class="plus">+</span><span>Add</span></button>' : `<button class="${ui.tab === t[0] ? 'on' : ''}" data-act="tab" data-t="${t[0]}">${t[0] === 'more' && logUnread() ? '<i class="ndot"></i>' : ''}${t[2]}<span>${t[1]}</span></button>`).join('')}</nav>`;
     applyWidths();
@@ -776,7 +776,7 @@
     if (ins.due) { const dd = C.daysBetween(t, ins.due), paid = S.expenses.some((e) => e.fromFund && e.date >= C.addMonths(ins.due, -1));
       if (dd <= 14 && !paid) add('ins' + ins.due, dd < 0 ? `Car insurance was due ${C.shortDate(ins.due)}. Log the payment from the fund.` : `Car insurance is due ${C.shortDate(ins.due)}${dd === 0 ? ', today' : ', in ' + dd + ' day' + (dd === 1 ? '' : 's')}. Log it from the fund when you pay.`, 'insPaySheet', 'I paid it', {}, dd < 0 ? 'r' : 'y'); }
     // people who owe you for a while
-    const owed = S.ious.filter((i) => !i.settled && i.dir === 'owedToMe' && C.daysBetween(i.date, t) > 14);
+    const owed = extraOn('ious') ? S.ious.filter((i) => !i.settled && i.dir === 'owedToMe' && C.daysBetween(i.date, t) > 14) : [];
     if (owed.length) add('iou' + mk + owed.length, `Unpaid for over 2 weeks: ${owed.map((i) => esc(i.person) + ' ' + fm(remaining(i))).slice(0, 3).join(', ')}${owed.length > 3 ? ' and more' : ''}. Ask, settle, or forgive.`, 'tab', 'IOUs', { t: 'ious' });
     // last month's leftover not moved to savings yet
     const ltm = leftToMove(last);
@@ -862,7 +862,7 @@
         let h = '';
       if (new Date().getDay() === 0 && !S.dismissed['sun' + t]) {
         const open = S.ious.filter((i) => !i.settled).length;
-        h += card('Sunday review', `<p class="med">Review the week and settle up</p>${(() => { const w = pastWeeks(1)[0]; return w ? `<p class="${w.sp > w.lim ? 'r' : 'g'}">Last week: ${fm(w.sp)} of ${fm(w.lim)}, ${fm(Math.abs(w.lim - w.sp))} ${w.sp > w.lim ? 'over' : 'under'}.</p>` : ''; })()}<p class="muted">${open ? open + ' open IOU' + (open === 1 ? '' : 's') + ' to look at.' : 'No open IOUs.'}</p><div class="btns"><button class="btn" data-act="sundayWeek">Last week's report</button><button class="btn" data-act="sundayIous">IOUs</button></div><button class="mt btn" data-act="dismissSun">Dismiss</button>`, 'note');
+        h += card('Sunday review', `<p class="med">Review the week and settle up</p>${(() => { const w = pastWeeks(1)[0]; return w ? `<p class="${w.sp > w.lim ? 'r' : 'g'}">Last week: ${fm(w.sp)} of ${fm(w.lim)}, ${fm(Math.abs(w.lim - w.sp))} ${w.sp > w.lim ? 'over' : 'under'}.</p>` : ''; })()}${extraOn('ious') ? `<p class="muted">${open ? open + ' open IOU' + (open === 1 ? '' : 's') + ' to look at.' : 'No open IOUs.'}</p>` : ''}<div class="btns"><button class="btn" data-act="sundayWeek">Last week's report</button>${extraOn('ious') ? '<button class="btn" data-act="sundayIous">IOUs</button>' : ''}</div><button class="mt btn" data-act="dismissSun">Dismiss</button>`, 'note');
       }
         return h;
       },
@@ -877,7 +877,7 @@
         return h;
       },
       cardpay: () => {
-        let h = '';
+        let h = ''; if (!extraOn('cards')) return h;
         const pl = cardPlanRows();
         if (pl.rows.length) {
           const im = cardImpact();
@@ -886,7 +886,7 @@
         return h;
       },
       cardwarn: () => {
-        let h = '';
+        let h = ''; if (!extraOn('cards')) return h;
       if (cardsOwed() > payPool() && cardsOwed() > 0) {
         h += card('Card warning', `<p class="med r">Cards owe ${fm(cardsOwed())}</p><p>${payName()} has ${fm(payPool())}. You are short ${fm(cardsOwed() - payPool())} before you pay them off.</p>`, 'warn');
       }
@@ -911,7 +911,7 @@
       },
       owed: () => {
         let h = '';
-      const owed = S.ious.filter((i) => !i.settled && i.dir === 'owedToMe');
+      const owed = extraOn('ious') ? S.ious.filter((i) => !i.settled && i.dir === 'owedToMe') : [];
       const od = owed.filter((i) => C.daysBetween(i.date, t) > 14).length;
       if (owed.length) h += card('Owed to me', `<p class="big">${fm(sum(owed, remaining))}</p><p class="${od ? 'r' : 'muted'}">${od ? od + ' unpaid for over 14 days' : owed.length + ' open'}</p>`);
         return h;
@@ -1167,12 +1167,12 @@
     ['How your month adds up', 'Budget, Month, Month result shows the math. What you saved = the paychecks you logged that month, minus your bills (autopay ones count by themselves), minus everything you logged (gas, haircut, weekly money, and the rest). Spending less than the budget on gas or anything else counts as saved. A paycheck counts in the month it lands in your bank, even if the work was last month. It also shows a typical month: your usual income minus your whole budget, so you can see if this month was better or worse. If a month cost more than you made, the 1st tells you to pull the difference from savings.', [['See this month', 'bview', { v: 'month', go: 1 }]]],
     ['The To do card', 'Home shows a To do card when something needs you: a paycheck to log, a bill past due, a refund you are waiting on, a backup. Tap the button to do it, or Later to hide it until tomorrow. If a payday really had no paycheck, tap No paycheck. The app keeps track so you do not have to.', []],
     ['Summer budget', 'Tap the School year or Summer tag under the date on Home to switch. In summer the app follows each paycheck until the next one instead of a weekly limit: what is left of it, spending money versus bills, where it went, and about how much you spend a week. Past paychecks shows every earlier one. You can turn this off in Budget and income if you want the weekly limit back.', [['Budget and income', 'openMore', { v: 'budgetEdit' }]]],
-    ['Card payoff', 'More, Card payoff. Give each credit card a plan: pay the full statement each month, or pay it off over a number of months (add the interest rate and minimum payment if you know them). Two weeks before the due day the app asks for your balance, compares it with last time, and tells you what to pay. If the balance went up, the payment goes up so you still finish on time. With more than one card, set what you can put toward cards each month. Minimums are paid first, then the plans, and extra goes to the highest interest card. The Card payoff line shows in your plan check.', [['Card payoff', 'openMore', { v: 'cardPayoff' }]]],
+    ['Card payoff', 'Turn on Card balances and payoff in Settings, Extras first. Then More, Card payoff. Give each credit card a plan: pay the full statement each month, or pay it off over a number of months (add the interest rate and minimum payment if you know them). Two weeks before the due day the app asks for your balance, compares it with last time, and tells you what to pay. If the balance went up, the payment goes up so you still finish on time. With more than one card, set what you can put toward cards each month. Minimums are paid first, then the plans, and extra goes to the highest interest card. The Card payoff line shows in your plan check.', [['Card payoff', 'openMore', { v: 'cardPayoff' }]]],
     ['Going over', 'If you spend more than your weekly money, next week starts with that much less. To spread it out instead, pick 2, 3, or 4 weeks under Pay it back over in Budget and income, under Rollover. Each week takes back an equal share, never more than half of your weekly money. Go over again and it spreads the new total out again, and anything that does not fit in those weeks is covered by your savings. If a week goes really bad, use Cover with savings on Home. You can turn this off under Rollover too.', []],
     ['The 1st of the month', 'On the 1st, Home looks at last month: the paychecks you logged versus what the month really cost (your bills plus everything you logged). If you came up short, it tells you exactly how much to pull from savings. Tap I pulled it and your balances update. If a bill was never checked off, it tells you, so the number is right.', [['See this month', 'bview', { v: 'month', go: 1 }]]],
     ['Refunds and returns', 'Returned something? Open that purchase and tick I returned this, waiting on the refund. Home reminds you until it comes back. When it does, tap It came and the money goes back where the purchase came from: your week, the trip fund, or what a friend owes you.', []],
     ['Paid from', 'Every purchase comes out of one place. Open More options when you log it and pick Paid from: My budget is the normal way. Savings is for a one time thing. Trip spending comes out of the trip fund. Household is ignored. Only one can be picked, so a purchase is never taken out of two places.', []],
-    ['Paying for someone else', 'When you pay for a friend, open More options and tick Bought for someone else. It does not count against you, and it shows up in IOUs. If they never pay you back, tap Forgive.', [['Open IOUs', 'tab', { t: 'ious' }]]],
+    ['Paying for someone else', 'Turn on IOUs in Settings, Extras first. When you pay for a friend, open More options and tick Bought for someone else. It does not count against you, and it shows up in IOUs. If they never pay you back, tap Forgive.', [['Open IOUs', 'tab', { t: 'ious' }]]],
     ['Savings goals', 'The Goals tab has your savings goals, like a trip fund. On a trip, set Paid from to Trip spending in More options, or turn on Trip mode, so purchases come out of the trip fund, not your weekly money.', [['Open Goals', 'tab', { t: 'goals' }]]],
     ['Your bank statement', 'You can import transactions from your bank as a CSV file, or a screenshot. The app sorts them, skips duplicates, and lists money coming in unchecked so you only tick real refunds.', [['Import', 'openMore', { v: 'import' }]]],
     ['Change your numbers', 'Your income, weekly money, and bills are all in More, Budget and income. Plan check at the top shows if the plan works. A new weekly amount starts this week, and past weeks keep what they had.', [['Budget and income', 'openMore', { v: 'budgetEdit' }]]],
@@ -1180,7 +1180,7 @@
     ['Customize Home', 'Tap Customize this screen at the bottom of Home, or open it from More or Settings. Use the check box to show or hide a card, and Up and Down to move it. Put it back to the default order any time. It is saved in your backup.', [['Customize Home', 'openMore', { v: 'homeEdit' }]]],
     ['Gas fill ups', 'The Gas card on Home shows your last fill up and how many days ago it was. Tap Every fill up to see each one with the date you got gas, how long after the one before, and when you added the entry. Tap any of them to fix it. Entries from before this update do not have an added time.', [['Every fill up', 'openMore', { v: 'gas' }]]],
     ['Look and feel', 'In Settings you can pick a theme, a font, and the text size. Pick Shuffle all, Shuffle light, or Shuffle dark to get a different theme every time you open the app. They only change this phone, never your data.', [['Open Settings', 'settings', {}]]],
-    ['Extras', 'Settings has an Extras card with optional tools you can switch on. Oil top offs reminds you to check the oil on a schedule you choose, logs each time you add some, and graphs how fast your car uses it. It works for any car, in quarts or liters, miles or kilometers. It shows up in More once it is on, and it is included in your backup.', [['Open Settings', 'settings', {}]]],
+    ['Extras', 'Settings has an Extras card with optional tools you can switch on. The app starts with just the basics: log spending, stay under your weekly money, and see what you saved or need to pull from savings each month. IOUs adds a tab for money people owe you. Card balances and payoff keeps balances up to date and plans card payoffs. Oil top offs reminds you to check the oil on a schedule you choose, logs each time you add some, and graphs how fast your car uses it. It works for any car, in quarts or liters, miles or kilometers. It shows up in More once it is on, and it is included in your backup.', [['Open Settings', 'settings', {}]]],
     ['Search your spending', 'Budget, History has a search box. Type a name, a store, or an amount. You can also pick a category, a date range or your own dates, the smallest and biggest amount, and the order. It shows how many it found and the total. Tap Clear search to start over.', [['Search', 'openMore', { v: 'search' }]]],
     ['Spending trends', 'Spending trends in More shows each month as a bar, for all spending or one category, over 6 or 12 months. Below that, every category is marked Up, Down, or Steady, comparing your last 3 months with the 3 before. It needs a few months of logging to say much.', [['Spending trends', 'openMore', { v: 'trends' }]]],
     ['Wishlist', 'Want to buy something? Add it to the Wishlist in More with its price and how long to wait. When the wait is over, the To do card asks if you still want it. Still want it shows if it fits this week or how long it takes to save for it. Skip it adds the price to money you did not spend. I bought it logs the purchase for you.', [['Wishlist', 'openMore', { v: 'wish' }]]],
@@ -1238,6 +1238,7 @@
     if (v === 'trip') return TripView();
     const rows = [['guide', 'How to use this app'], ['log', "What's new"], ['bills', 'Recurring bills'], ['yearly', 'Yearly costs'], ['household', mahi() ? "Dad's household bills" : 'Household bills'], ['cards', 'Cards and balances'], ['cardPayoff', 'Card payoff'], ['gas', 'Gas fill ups'], ['trip', 'Trip mode'], ['wish', 'Wishlist'], ['import', 'Import transactions'], ['afford', 'Can I afford this?'], ['check', 'Check my numbers'], ['reconcile', 'Balance check'], ['search', 'Search spending'], ['recap', 'Weekly and monthly reports'], ['trends', 'Spending trends'], ['budgetEdit', 'Budget and income'], ['homeEdit', 'Customize Home screen'], ['rules', 'Category rules'], ['security', 'Settings: theme, text size, PIN, backup'], ['bank', 'Automatic bank connection']];
     if (extraOn('oil')) rows.splice(rows.length - 2, 0, ['oil', 'Oil top offs']);
+    if (!extraOn('cards')) for (let i = rows.length - 1; i >= 0; i--) if (['cards', 'cardPayoff', 'reconcile'].includes(rows[i][0])) rows.splice(i, 1);
     return `<div class="head"><h1 class="title">More</h1></div><div class="sub">Tools and settings</div>` + card('', `<div class="menu">${rows.map((r) => `<button class="mrow" data-act="openMore" data-v="${r[0]}"><span>${r[1]}${r[0] === 'log' && logUnread() ? '<span class="pill b">New</span>' : ''}</span><span class="chev">&rsaquo;</span></button>`).join('')}</div>`) + card('', '<button class="btn" data-act="paycheck">I got paid: plan this paycheck</button><button class="mt btn" data-act="quickSetup">Run setup again</button>');
   }
 
@@ -1316,7 +1317,7 @@
     rows.forEach((r) => { r.mo = monthsAt(r.bal, r.a.apr, r.pay); });
     return { rows, need, mins, avail, short: C.round2(Math.max(0, need - avail)), total: C.round2(sum(rows, (r) => r.pay)) };
   }
-  const cardPayoffTotal = () => cardPlanRows().total;
+  const cardPayoffTotal = () => (extraOn('cards') ? cardPlanRows().total : 0);
   // The payment a card is working toward: this month's until you have answered for it, then next month's.
   function cardNextDue(a) {
     const mk = C.monthKey(C.today()), lc = lastCheck(a), dm = lc && lc.mk >= mk ? C.shiftMonthKey(mk, 1) : mk;
@@ -1800,12 +1801,13 @@
   }
   const acctBal = (type) => { const a = S.accounts.find((x) => x.type === type); return a ? a.balance : 0; };
   const setupForm = () => wizShow('pay');
-  const WIZ = ['pay', 'accounts', 'budget', 'bills', 'goals', 'extras', 'done'];
+  const WIZ_ALL = ['pay', 'accounts', 'budget', 'bills', 'goals', 'extras', 'done'];
+  const wizSteps = () => WIZ_ALL.filter((x) => x !== 'accounts' || extraOn('cards'));
   const WIZT = { pay: 'Your pay', accounts: 'Accounts and cards', budget: 'Spending plan', bills: 'Recurring bills', goals: 'Savings goals', extras: 'Extras', done: 'Almost done' };
   const mIn = (name, val, ph) => `<input type="text" inputmode="decimal" name="${name}" value="${val ? val : ''}" placeholder="${ph || '0'}" autocomplete="off">`;
   function wizShow(step) {
     ui.wiz = step;
-    const i = WIZ.indexOf(step), me = mahi(), b = budgetOf();
+    const i = wizSteps().indexOf(step), me = mahi(), b = budgetOf();
     let body = '';
     if (step === 'pay') {
       const f = payFreq();
@@ -1834,7 +1836,7 @@
         `<label class="f">${esc(g.ins.name)}: amount of the bill</label>${mIn('gt_ins', g.ins.target)}<label class="f">${esc(g.ins.name)}: next due date</label><input type="date" name="gd_ins" value="${g.ins.due || ''}">` +
         `<label class="f">${esc(g.trip.name)}: target</label>${mIn('gt_trip', g.trip.target)}`;
     } else if (step === 'extras') {
-      body = `<p class="muted">Optional. You can change this any time in Settings, under Extras.</p><input type="hidden" name="ex" value="1"><label class="item row check"><input type="checkbox" name="oil" ${extraOn('oil') ? 'checked' : ''}><span><span class="t">Track my car's oil use</span><br><span class="muted small">Reminds you to check the oil, logs each top off, and graphs how fast your car uses it. Works for any car. You add your car after setup.</span></span></label>`;
+      body = `<p class="muted">Optional. You can change this any time in Settings, under Extras.</p><input type="hidden" name="ex" value="1">${EXTRAS.filter((x) => x[0] !== 'oil').map((x) => `<label class="item row check"><input type="checkbox" name="${x[0]}" ${extraOn(x[0]) ? 'checked' : ''}><span><span class="t">${x[1]}</span><br><span class="muted small">${x[2]}</span></span></label>`).join('')}<label class="item row check"><input type="checkbox" name="oil" ${extraOn('oil') ? 'checked' : ''}><span><span class="t">Track my car's oil use</span><br><span class="muted small">Reminds you to check the oil, logs each top off, and graphs how fast your car uses it. Works for any car. You add your car after setup.</span></span></label>`;
     } else {
       const inc = incomeOf(S.mode), sp = plannedSpend(), sv = plannedSavings(), left = C.round2(inc - sp - sv - cardPayoffTotal()), gaps = setupGaps();
       body = `<div class="card inset"><div class="row"><span>Monthly income</span><b>${fm(inc)}</b></div><div class="row"><span>Spending plan</span><b>${fm(sp)}</b></div><div class="row"><span>Savings plan</span><b>${fm(sv)}</b></div><div class="row"><span>${left < 0 ? 'Over plan by' : 'Left over to savings'}</span><b class="${left < 0 ? 'r' : 'g'}">${fm(left)}</b></div></div>` +
@@ -1843,7 +1845,7 @@
         `<p class="label mt">Last few things</p><div class="col"><button type="button" class="btn" data-act="exportBackup">Back up now${S.lastBackup ? ', last ' + C.shortDate(S.lastBackup) : ''}</button><button type="button" class="btn" data-act="icsOpen">Put bill reminders on my calendar</button>${V.isAuto() ? '<button type="button" class="btn" data-act="setPinNow">Set a PIN</button>' : ''}</div><p class="muted small mt8">Text size and themes are in Settings. Tap I got paid on Home every payday to plan the check.</p>`;
     }
     const nav = `<div class="btns">${i ? '<button class="btn" type="button" data-act="wizBack">Back</button>' : '<button class="btn" type="button" data-act="setupSkip">Later</button>'}<button class="btn primary" type="submit">${step === 'done' ? 'Finish' : 'Next'}</button></div>`;
-    openSheet(`<p class="label">Step ${i + 1} of ${WIZ.length}</p><h2>${WIZT[step]}</h2><form data-form="wiz">${body}${nav}</form>`);
+    openSheet(`<p class="label">Step ${i + 1} of ${wizSteps().length}</p><h2>${WIZT[step]}</h2><form data-form="wiz">${body}${nav}</form>`);
     const pn = $('#sheet .panel'); if (pn) pn.scrollTop = 0;
   }
   function wizSave(step, fd) {
@@ -1901,7 +1903,7 @@
       S.setupDone = true; S.setupV = 2;
     } else if (step === 'extras') {
       if (fd.get('ex') === null) return;
-      extrasInit(); S.extras.oil = !!fd.get('oil');
+      extrasInit(); S.extras.oil = !!fd.get('oil'); S.extras.ious = !!fd.get('ious'); S.extras.cards = !!fd.get('cards');
     }
   }
   const wizForm = () => { const f = $('#sheet form[data-form=wiz]'); if (f) wizSave(ui.wiz, new FormData(f)); };
@@ -1932,8 +1934,8 @@
       <label class="f">Receipt photo</label><div id="rcptbox">${rcptBoxHTML()}</div><input type="file" id="rcptfile" accept="image/*" hidden>
       <label class="f">Card or account</label><select name="account">${S.accounts.map((a) => `<option value="${a.id}" ${a.id === acct ? 'selected' : ''}>${esc(a.name)}${a.last4 ? ' ' + esc(a.last4) : ''}</option>`).join('')}<option value="cash" ${acct === 'cash' ? 'selected' : ''}>Cash or other</option></select>
       <label class="f">Date</label><input type="date" name="date" value="${e ? e.date : preDate || C.today()}">
-      <label class="mt check"><input type="checkbox" name="forOther" data-toggle="personbox" ${e && e.forOther ? 'checked' : ''}>Bought for someone else</label>
-      <div id="personbox" ${e && e.forOther ? '' : 'hidden'}><input type="text" name="person" placeholder="Who owes you?" autocomplete="off" value="${esc(e ? e.forOther : '')}"></div>
+      ${extraOn('ious') || (e && e.forOther) ? `<label class="mt check"><input type="checkbox" name="forOther" data-toggle="personbox" ${e && e.forOther ? 'checked' : ''}>Bought for someone else</label>
+      <div id="personbox" ${e && e.forOther ? '' : 'hidden'}><input type="text" name="person" placeholder="Who owes you?" autocomplete="off" value="${esc(e ? e.forOther : '')}"></div>` : ''}
       <label class="f">Paid from</label>${srcOpts(e, tripOn)}
       ${e && e.amount > 0 ? `<label class="check"><input type="checkbox" name="pending" ${e.refundPending ? 'checked' : ''}>I returned this, waiting on the refund</label>` : ''}
       ${e ? `<button class="mt btn danger" type="button" data-act="delExp" data-id="${e.id}">Delete ${e.amount < 0 ? 'refund' : 'expense'}</button>` : ''}</details>
@@ -2093,9 +2095,9 @@
     afford(fd, form) { /* live only */ },
     wiz(fd) {
       wizSave(ui.wiz, fd);
-      const i = WIZ.indexOf(ui.wiz);
+      const i = wizSteps().indexOf(ui.wiz);
       if (ui.wiz === 'done') { S.setupDone = true; S.setupV = 2; save(); closeSheet(); render(); toast('All set'); if (!S.tourDone) setTimeout(tour, 600); return; }
-      save(); render(); wizShow(WIZ[i + 1]);
+      save(); render(); wizShow(wizSteps()[i + 1]);
     },
     paycheck(fd) {
       const amount = C.round2(C.num(fd.get('amount'))), date = fd.get('date') || C.today();
@@ -2314,7 +2316,7 @@
     dismissV2() { S.dismissed.v2 = true; save(); render(); },
     dismissGaps() { S.dismissed['gap' + C.monthKey(C.today())] = true; save(); render(); },
     dismissSubs() { S.dismissed['subs' + C.monthKey(C.today())] = true; save(); render(); },
-    wizBack() { wizForm(); save(); wizShow(WIZ[Math.max(0, WIZ.indexOf(ui.wiz) - 1)]); },
+    wizBack() { wizForm(); save(); wizShow(wizSteps()[Math.max(0, wizSteps().indexOf(ui.wiz) - 1)]); },
     wizAddCard() { wizForm(); const n = S.accounts.filter((a) => a.type === 'card').length + 1; S.accounts.push({ id: uid(), name: 'Card ' + n, last4: '', type: 'card', balance: 0 }); save(); wizShow('accounts'); },
     wizRmCard(d) {
       wizForm();
@@ -2731,7 +2733,7 @@
     fails = 0; hiddenAt = 0; ui.tab = 'home'; ui.more = null;
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) { /* not supported */ }
     if (S.autoBal && !S.balSince) { S.balSince = C.today(); save(); }
-    extrasInit(); homeInit(); featuresInit(); moneyTidy();
+    extrasInit(); extrasDefaults(); homeInit(); featuresInit(); moneyTidy();
     applyBudgetNov2026();
     removeDadPayment();
     poolSpending();
@@ -2975,7 +2977,16 @@
   applyScale(getScale());
 
   // ---------- extras: optional tools you switch on in Settings ----------
-  const EXTRAS = [['oil', 'Oil top offs', 'Reminds you to check the oil, logs what you add, and graphs how fast each car uses it.']];
+  const EXTRAS = [['ious', 'IOUs', 'Keeps track of money friends and family owe you, or you owe them, and things you buy for someone else.'],
+    ['cards', 'Card balances and payoff', 'Keeps your checking, savings, and card balances up to date as you log, warns you before a card bill is more than you have, and plans card payoffs.'],
+    ['oil', 'Oil top offs', 'Reminds you to check the oil, logs what you add, and graphs how fast each car uses it.']];
+  // New setups start with only the basics. People who set up before these became extras keep them on, so nothing they use disappears.
+  function extrasDefaults() {
+    if (S.extrasV >= 2) return;
+    extrasInit();
+    if (!fresh()) ['ious', 'cards'].forEach((k) => { if (S.extras[k] === undefined) S.extras[k] = true; });
+    S.extrasV = 2; save();
+  }
   const extraOn = (id) => !!(S && S.extras && S.extras[id]);
   // Safe to run any number of times. Older saved data has no extras yet, so this adds empty ones.
   function extrasInit() {
@@ -2987,7 +2998,7 @@
   actions.toggleExtra = (d, el) => {
     extrasInit();
     const on = !!(el && el.checked), x = EXTRAS.find((e) => e[0] === d.id); if (!x) return;
-    S.extras[d.id] = on; save();
+    S.extras[d.id] = on; if (on && d.id === 'cards') S.balSince = C.today(); save();
     if (!on && ui.more === d.id) ui.more = null;
     render(); if (ui.more === 'security') fillFaceBox();
     toast(on ? x[1] + ' is on. Open More to set it up.' : x[1] + ' is off. Your entries are kept.');

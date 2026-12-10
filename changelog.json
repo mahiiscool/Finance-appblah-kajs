@@ -1,5 +1,20 @@
 [
   {
+    "v": 59,
+    "date": "2026-12-10",
+    "title": "Simpler for new people",
+    "items": [
+      {
+        "type": "change",
+        "text": "New setups start with just the basics: log your spending, stay under your weekly money, and see at the end of the month what you saved or need to pull from savings."
+      },
+      {
+        "type": "change",
+        "text": "IOUs and Card balances and payoff are now extras you can turn on in Settings, Extras, or during setup. If you already use the app, they stay on for you."
+      }
+    ]
+  },
+  {
     "v": 58,
     "date": "2026-12-10",
     "title": "Number fixes",
