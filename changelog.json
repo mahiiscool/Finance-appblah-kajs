@@ -1,5 +1,40 @@
 [
   {
+    "v": 58,
+    "date": "2026-12-10",
+    "title": "Number fixes",
+    "items": [
+      {
+        "type": "fix",
+        "text": "A cost that lands exactly on its budget now says $0.00 left instead of $0.00 over."
+      },
+      {
+        "type": "fix",
+        "text": "Monthly spending money now follows the calendar, like your paychecks and the month result. Each month gets its share of the weekly money for every day in it, and spending counts in the month it happened. Weekly limits still run Sunday to Saturday."
+      },
+      {
+        "type": "fix",
+        "text": "The new month note no longer says savings covered last month's overspending when savings tracking had not started yet."
+      },
+      {
+        "type": "fix",
+        "text": "Paydays now follow your latest paycheck, so one check that came a day early or late (like a holiday) no longer throws off every payday after it."
+      },
+      {
+        "type": "fix",
+        "text": "Reports: the week to week comparison and the weekly bars leave bills out, so the week with the 1st no longer looks huge. The average only counts weeks since you started logging."
+      },
+      {
+        "type": "fix",
+        "text": "Gas: a month where you started tracking partway through shows the start date instead of claiming you saved the rest."
+      },
+      {
+        "type": "fix",
+        "text": "The app works offline again. A file it needs for that was emptied by mistake on Dec 5."
+      }
+    ]
+  },
+  {
     "v": 57,
     "date": "2026-12-07",
     "title": "New month note",

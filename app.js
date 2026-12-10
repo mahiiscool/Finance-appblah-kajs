@@ -154,7 +154,7 @@
   const plannedSavings = () => sum(Object.values(budgetOf().savings));
   function monthSpend(mk) {
     const m = {};
-    S.expenses.forEach((e) => { if (counted(e) && C.monthKey(e.date) === mk) m[e.cat] = (m[e.cat] || 0) + e.amount; });
+    S.expenses.forEach((e) => { if (counted(e) && C.monthKey(e.date) === mk) m[e.cat] = C.round2((m[e.cat] || 0) + e.amount); });
     return m;
   }
   // One weekly "spending money" limit covers every flexible category (food, shopping, other).
@@ -180,8 +180,12 @@
     if (old > 0 && !h.some((x) => x.until >= w)) h.push({ until: w, v: old });
     b.foodWeek = v;
   }
-  const monthPlan = (mk) => C.round2(sum(weeksOf(mk), fwAt));
-  const monthFlex = (mk) => C.round2(sum(weeksOf(mk), (w) => weekSpend(w)));
+  // Monthly totals follow the calendar, like paychecks and the month result: every day of the month gets a seventh of
+  // that week's spending money, and spending money spent counts in the month of its date. Weekly limits still run Sunday to Saturday.
+  const daysOf = (mk) => { const out = []; for (let d = mk + '-01'; C.monthKey(d) === mk; d = C.addDays(d, 1)) out.push(d); return out; };
+  const monthPlan = (mk) => C.round2(sum(daysOf(mk), (d) => fwAt(C.weekStart(d)) / 7));
+  const flexIn = (mk, cat) => C.round2(sum(S.expenses.filter((e) => counted(e) && (cat ? e.cat === cat : isFlex(e.cat)) && C.monthKey(e.date) === mk), (e) => e.amount));
+  const monthFlex = (mk) => flexIn(mk);
   // Subscriptions budget is the total of the subscription bills in Recurring bills.
   function syncSubs() {
     const list = (S.bills || []).filter((b) => b.cat === 'subs');
@@ -274,7 +278,7 @@
     if (cv) h += `<p class="tc muted small">Includes ${fm(cv)} covered by savings.</p>`;
     if (fw - cv > base) h += `<p class="tc muted small">Includes ${fm(fw - cv - base)} rolled over from earlier weeks.</p>`;
     else if (fw - cv < base) h += `<p class="tc small y">${fm(base - fw + cv)} taken out to cover overspending from earlier weeks.</p>`;
-    if (drop) h += `<p class="tc muted small">${drop.before < 0 ? (drop.after < 0 ? 'Savings covered ' + fm(drop.after - drop.before) + ' of last month\'s overspending. ' + fm(-drop.after) + ' still carries here.' : 'Last month\'s overspending of ' + fm(-drop.before) + ' was covered by savings, so it does not carry into this month.') : 'The ' + fm(drop.before) + ' left over from last week does not roll into a new month. It counts as saved.'}</p>`;
+    if (drop) h += `<p class="tc muted small">${drop.before < 0 ? (drop.after < 0 ? 'Savings covered ' + fm(drop.after - drop.before) + ' of last month\'s overspending. ' + fm(-drop.after) + ' still carries here.' : (C.monthKey(C.addDays(ws, -7)) < LO().start ? 'Overspending of ' + fm(-drop.before) + ' from before savings tracking started does not carry into this month.' : 'Last month\'s overspending of ' + fm(-drop.before) + ' does not carry into this month. It already counts in what last month saved, so it comes out of savings instead.')) : 'The ' + fm(drop.before) + ' left over from last week does not roll into a new month. It counts as saved.'}</p>`;
     const need = coverNeed(ws);
     if (isNow && need >= 1 && (fw <= 0 || sp - fw >= base / 2 || base - fw >= base / 2)) h += `<button class="mt btn" data-act="coverSheet" data-ws="${ws}">Cover ${fm(need)} with savings</button>`;
     return h;
@@ -317,8 +321,9 @@
     if (end < anchor) return null;
     const from = mk + '-01' > anchor ? mk + '-01' : anchor;
     if (f === 'weekly' || f === 'biweekly') {
-      const step = f === 'weekly' ? 7 : 14;
-      let d = C.addDays(anchor, Math.ceil(C.daysBetween(anchor, from) / step) * step);
+      // Paydays follow your latest paycheck up to this month, so one early or late check (a holiday) does not shift every payday after it.
+      const step = f === 'weekly' ? 7 : 14, phase = pays.filter((x) => x <= end).pop() || anchor;
+      let d = C.addDays(phase, Math.ceil(C.daysBetween(phase, from) / step) * step);
       for (; d <= last; d = C.addDays(d, step)) out.push(d);
     } else if (f === 'semimonthly') [mk + '-15', end].forEach((d) => { if (d >= from && d <= last) out.push(d); });
     else if (end >= from && end <= last) out.push(end);
@@ -337,7 +342,7 @@
     const moved = payMoved(mk), yrm = yrMoved(mk), out = monthOut(mk), billsPaid = monthBillsPaid(mk);
     const planShort = C.round2(Math.max(0, need + moved + yrm - made)), realShort = C.round2(Math.max(0, out + moved + yrm - made));
     const pull = done ? realShort : planShort, pulled = C.round2(((S.pulled || {})[mk] || 0) + ((offOf(mk) || {}).moved || 0));
-    return { done, made, typed, noPay: !typed && got === 0, bills, weekly, weeks: weeksOf(mk).length, need, pull, pulled, still: C.round2(Math.max(0, pull - pulled)),
+    return { done, made, typed, noPay: !typed && got === 0, bills, weekly, days: dim(mk), need, pull, pulled, still: C.round2(Math.max(0, pull - pulled)),
       out, billsPaid, logged: C.round2(out - billsPaid), moved, yrm, realShort, planShort, checks: days ? days.length : null, per, expected, missed };
   }
   // Bills not checked off in a month that has ended, and no matching bank charge either. Only from when savings tracking started.
@@ -462,7 +467,9 @@
       if (lim) inner += sp > lim ? `<p class="r">${fm(sp - lim)} over your gas budget.</p>` : day >= 7 ? `<p class="${pace > lim ? 'y' : 'g'}">On pace for ${fm(pace)} this month${pace > lim ? ', ' + fm(pace - lim) + ' over' : ', so about ' + fm(lim - pace) + ' goes to savings'}.</p>` : `<p class="muted">${fm(lim - sp)} left for gas this month.</p>`;
     } else { const lf = gasFills()[0]; inner += '<p class="muted">No fill ups logged this month.' + (lf ? ` Last one was ${gasDate(lf.date)}, ${agoText(lf.date)}.` : '') + '</p>'; }
     const prev = [1, 2, 3].map((n) => { const k = C.shiftMonthKey(mk, -n); return { k, v: monthSpend(k).gas || 0 }; }).filter((x) => x.v > 0);
-    if (prev.length) inner += '<p class="label mt">Past months</p>' + prev.map((x) => `<div class="row item"><span>${C.monthName(x.k)}</span><b class="${lim && x.v > lim ? 'r' : ''}">${fm(x.v)}${lim ? ` <span class="small ${x.v > lim ? 'r' : 'g'}">${x.v > lim ? fm(x.v - lim) + ' over' : fm(lim - x.v) + ' saved'}</span>` : ''}</b></div>`).join('');
+    const first = S.expenses.map((e) => e.date).filter(Boolean).sort()[0] || '';
+    const part = (k) => C.monthKey(first) === k && first > k + '-01';
+    if (prev.length) inner += '<p class="label mt">Past months</p>' + prev.map((x) => `<div class="row item"><span>${C.monthName(x.k)}</span><b class="${lim && x.v > lim ? 'r' : ''}">${fm(x.v)}${part(x.k) ? ` <span class="small muted">from ${C.shortDate(first)}</span>` : lim ? ` <span class="small ${x.v > lim ? 'r' : 'g'}">${x.v > lim ? fm(x.v - lim) + ' over' : fm(lim - x.v) + ' saved'}</span>` : ''}</b></div>`).join('');
     if (lim) inner += '<p class="muted small mt8">Gas money you do not use goes to your savings at the end of the month.</p>';
     return card('Gas this month', inner + '<div class="mt btns"><button class="btn primary" data-act="logGas">Log a fill up</button><button class="btn" data-act="openMore" data-v="gas">Every fill up</button></div>');
   }
@@ -481,7 +488,7 @@
   }
   function weekSpend(ws, cat) {
     const we = C.addDays(ws, 6);
-    return sum(S.expenses.filter((e) => counted(e) && (cat ? e.cat === cat : isFlex(e.cat)) && e.date >= ws && e.date <= we), (e) => e.amount);
+    return C.round2(sum(S.expenses.filter((e) => counted(e) && (cat ? e.cat === cat : isFlex(e.cat)) && e.date >= ws && e.date <= we), (e) => e.amount));
   }
   function daysToSunday() { const d = new Date().getDay(); return (7 - d) % 7 || 7; }
   function goalTotal(k) {
@@ -954,10 +961,10 @@
   function MonthView() {
     const mk = ui.mk || C.monthKey(C.today()), b = budgetOf(), ms = monthSpend(mk);
     let h = monthNav(mk, 'mnav');
-    const wk = weeksOf(mk), flexSp = monthFlex(mk), pm = monthPlan(mk);
-    const parts = S.cats.filter((c) => c.kind === 'flex').map((c) => ({ c, v: C.round2(sum(wk, (w) => weekSpend(w, c.id))) })).filter((x) => Math.abs(x.v) > 0.004).map((x) => esc(x.c.name) + ' ' + fm(x.v) + (x.v < 0 ? ' back' : '')).join(', ');
+    const wk = [...new Set(daysOf(mk).map(C.weekStart))], flexSp = monthFlex(mk), pm = monthPlan(mk);
+    const parts = S.cats.filter((c) => c.kind === 'flex').map((c) => ({ c, v: flexIn(mk, c.id) })).filter((x) => Math.abs(x.v) > 0.004).map((x) => esc(x.c.name) + ' ' + fm(x.v) + (x.v < 0 ? ' back' : '')).join(', ');
     const pp = pm ? flexSp / pm : (flexSp ? 2 : 0), pc = C.status(pp), fws = wk.map(fwAt), fwSame = fws.every((v) => v === fws[0]);
-    const poolRow = `<div class="item"><div class="row"><span class="t">Spending money</span><span class="${pc}">${fm(flexSp)} of ${fm(pm)}</span></div>${bar(pp, pc)}<div class="muted small">${wk.length} weeks${fwSame ? ' at ' + fm(fws[0] || 0) : ''}. ${flexSp > pm ? fm(flexSp - pm) + ' over' : fm(pm - flexSp) + ' left'}${parts ? '. ' + parts : ''}</div></div>`;
+    const poolRow = `<div class="item"><div class="row"><span class="t">Spending money</span><span class="${pc}">${fm(flexSp)} of ${fm(pm)}</span></div>${bar(pp, pc)}<div class="muted small">${dim(mk)} days${fwSame ? ' at ' + fm(fws[0] || 0) + ' a week' : ''}. ${flexSp > pm ? fm(flexSp - pm) + ' over' : fm(pm - flexSp) + ' left'}${parts ? '. ' + parts : ''}</div></div>`;
     const rows = poolRow + S.cats.filter((c) => c.kind === 'fixed' && ((b.amounts[c.id] || 0) > 0 || (ms[c.id] || 0) > 0)).map((c) => {
       const amt = b.amounts[c.id] || 0, sp = ms[c.id] || 0, pct = amt ? sp / amt : (sp ? 2 : 0), cls = C.status(pct);
       const ab = S.bills.filter((x) => x.auto && x.cat === c.id), wait = ab.filter((x) => mk >= (x.autoSince || '9999') && !autoDone(x, mk));
@@ -972,7 +979,7 @@
       if (co.moved) inner += row('Saved on payday', co.moved, 'g', 'Already moved to your goals, so it is not there to spend');
       if (co.yrm) inner += row('Set aside for yearly costs', co.yrm, 'g', 'Already moved to savings, so it is not there to spend');
       if (co.done) inner += row('The month cost', co.out, '', `Bills ${fm(co.billsPaid)} plus what you logged ${fm(co.logged)}`);
-      else inner += row('You need', co.need, '', `Bills ${fm(co.bills)} plus weekly money ${fm(co.weekly)} (${co.weeks} weeks)`) + row('Spent so far', co.out, '', `Bills ${fm(co.billsPaid)} plus what you logged ${fm(co.logged)}`);
+      else inner += row('You need', co.need, '', `Bills ${fm(co.bills)} plus weekly money ${fm(co.weekly)} (${co.days} days)`) + row('Spent so far', co.out, '', `Bills ${fm(co.billsPaid)} plus what you logged ${fm(co.logged)}`);
       const ob = co.done ? billsOpen(mk) : [];
       if (ob.length) inner += `<p class="small y mt8">Not checked off: ${ob.map((x) => esc(x.name) + ' ' + fm(x.amount)).join(', ')}. If you paid ${ob.length === 1 ? 'it' : 'them'}, check ${ob.length === 1 ? 'it' : 'them'} off so the month cost is right.</p><button class="mt8 btn small" data-act="billsFor" data-mk="${mk}">Recurring bills for ${C.monthName(mk)}</button>`;
       if (co.noPay && co.done) inner += `<p class="small y mt8">No paycheck logged for this month. Log them or tap Set this month's income, even 0, to see what to pull.</p>`;
@@ -992,7 +999,7 @@
     if (op) {
       const row = (l, v, cls) => `<div class="row item"><span>${l}</span><b class="${cls || ''}">${fm(v)}</b></div>`;
       let inner = `${op.note ? `<p class="muted">${esc(op.note)}</p>` : ''}<p class="label mt8">Plan</p>` + row('Usual income', op.usual) + row('Expected with time off', op.expect) + row('Pay you miss', op.missPlan, 'r') +
-        row('Bills and fixed costs', op.bills) + row(`Weekly money, ${weeksOf(mk).length} weeks`, op.weekly) + row('Coming out of savings', op.fromSavPlan, op.fromSavPlan ? 'y' : 'g');
+        row('Bills and fixed costs', op.bills) + row(`Weekly money, ${dim(mk)} days`, op.weekly) + row('Coming out of savings', op.fromSavPlan, op.fromSavPlan ? 'y' : 'g');
       inner += `<p class="label mt">${op.done ? 'What happened' : 'So far'}</p>` + row(op.done ? 'Income you got' : 'Income counted', op.inc) + row(op.done ? 'Pay you missed' : 'Pay missed so far', op.missed, op.missed ? 'r' : '') + row('Spent', op.out) +
         row(op.done ? 'Came out of savings' : 'Short right now', op.short, op.short ? 'y' : 'g') + (op.moved ? row('Moved from savings so far', op.moved, 'g') : '');
       inner += `<p class="muted small mt8">${op.done ? '' : 'Until all your pay is logged, income counted is the amount you expect. '}Pay you missed is your usual pay minus what came in. Coming out of savings is what you spend minus what came in. Weekly overspending in this month is covered by savings too, so nothing carries into next month.</p>`;
@@ -1007,7 +1014,7 @@
       if (done) mr += `<div class="row item"><span class="t">${o.lv >= 0 ? 'Saved this month' : 'Over your income'}${est ? '<span class="pill y">Estimate</span>' : ''}</span><b class="${o.lv >= 0 ? 'g' : 'r'}">${fm(Math.abs(o.lv))}</b></div>${est ? `<p class="muted small">${inote}</p>` : ''}`;
       else if (mk === C.monthKey(C.today())) { const pj = projectedLeftover(mk); mr += row(pj >= 0 ? 'On track to save' : 'On track to be short', Math.abs(pj), pj >= 0 ? 'g' : 'r', 'If the rest of the month goes to plan' + (inote ? '. ' + inote : '')); }
       if (typ.pay > 0) { const cmp = done ? C.round2(o.lv - typ.save) : null;
-        mr += `<p class="label mt">A typical month</p>` + row('Usual income', typ.pay) + row('Whole budget', typ.plan, '', `Bills and fixed costs plus ${weeksOf(mk).length} weeks of weekly money`) + row('Usually saves', typ.save, typ.save >= 0 ? 'g' : 'r');
+        mr += `<p class="label mt">A typical month</p>` + row('Usual income', typ.pay) + row('Whole budget', typ.plan, '', `Bills and fixed costs plus ${dim(mk)} days of weekly money`) + row('Usually saves', typ.save, typ.save >= 0 ? 'g' : 'r');
         if (done && !est) mr += `<p class="small ${cmp >= 0 ? 'g' : 'y'} mt8">${Math.abs(cmp) < 0.01 ? 'Right on a typical month.' : `${fm(Math.abs(cmp))} ${cmp > 0 ? 'more' : 'less'} than a typical month.`}</p>`; }
       mr += `<div class="row item mt8"><span>Weekly money</span><b class="${o.over ? 'r' : 'g'}">${fm(o.flex)} of ${fm(o.plan)}</b></div>` + (monthOverNote(mk, done) || `<p class="small g">Weekly money stayed under the plan this month.</p>`);
       mr += `<p class="muted small mt8">Saved is your paychecks minus your bills minus everything you logged. Spending less than the budget on gas, haircuts, or weekly money counts as saved.</p>`;
@@ -1444,9 +1451,9 @@
     const trend = card(isW ? 'Last 8 weeks' : 'Last 6 months', trendHTML(r) + '<button class="mt8 btn small" data-act="openMore" data-v="trends">Long term trends by category</button>');
     if (!r.all.length) return h + card('', `<p class="muted">Nothing was logged this ${unit}.</p>`) + trend;
 
-    const diff = r.tot - r.prevTot, pct = r.prevTot ? Math.round(Math.abs(diff) / r.prevTot * 100) : 0;
-    const cmp = !r.prevTot ? `Nothing was logged the ${unit} before.` : Math.abs(diff) < 0.005 ? `Same as last ${unit}.` : `${fm(diff)} ${diff > 0 ? 'more' : 'less'} than last ${unit} (${pct}%).`;
-    h += card('Total spent', `<p class="big">${fm(r.tot)}${r.plan ? ` <span class="muted med">of ${fm(r.plan)}</span>` : ''}</p>${r.plan ? bar(r.tot / r.plan, C.status(r.tot / r.plan)) : ''}<p class="${diff > 0 && r.prevTot ? 'r' : diff < 0 ? 'g' : 'muted'}">${cmp}</p>` +
+    const diff = C.round2(r.cmpTot - r.cmpPrev), pct = r.cmpPrev ? Math.round(Math.abs(diff) / r.cmpPrev * 100) : 0, nbw = r.billsIn ? ', not counting bills' : '';
+    const cmp = !r.prevTot ? `Nothing was logged the ${unit} before.` : !r.cmpPrev ? `Only bills were logged the ${unit} before.` : Math.abs(diff) < 0.005 ? `Same as last ${unit}${nbw}.` : `${fm(diff)} ${diff > 0 ? 'more' : 'less'} than last ${unit}${nbw} (${pct}%).`;
+    h += card('Total spent', `<p class="big">${fm(r.tot)}${r.plan ? ` <span class="muted med">of ${fm(r.plan)}</span>` : ''}</p>${r.plan ? bar(r.tot / r.plan, C.status(r.tot / r.plan)) : ''}<p class="${diff > 0 && r.cmpPrev ? 'r' : diff < 0 && r.cmpPrev ? 'g' : 'muted'}">${cmp}</p>` +
       `<div class="row item"><span>Purchases</span><b>${r.list.filter((e) => e.amount > 0).length}</b></div>${r.refunds ? `<div class="row item"><span>Refunds</span><b class="g">${fm(r.refunds)} back</b></div>` : ''}<div class="row item"><span>Average per day</span><b>${fm(r.tot / r.days)}</b></div>` +
       (r.big ? `<div class="row item"><span>Biggest: ${esc(r.big.note || catName(r.big.cat))}</span><b>${fm(r.big.amount)}</b></div>` : ''));
 
@@ -1501,7 +1508,10 @@
     const all = S.expenses.filter((e) => inR(e.date));
     const list = all.filter(counted);
     const tot = C.round2(sum(list, (e) => e.amount));
-    const prevTot = C.round2(sum(S.expenses.filter((e) => counted(e) && e.date >= pFrom && e.date <= pTo), (e) => e.amount));
+    const prevList = S.expenses.filter((e) => counted(e) && e.date >= pFrom && e.date <= pTo);
+    const prevTot = C.round2(sum(prevList, (e) => e.amount));
+    // Week to week, bills are left out of the comparison: most come out on the 1st, so the week with the 1st would always look huge.
+    const nb = (l) => C.round2(sum(l.filter((e) => !e.billId), (e) => e.amount)), billsIn = per === 'week' && (list.some((e) => e.billId) || prevList.some((e) => e.billId));
     const byCat = {}, byAcct = {}, groups = {};
     list.forEach((e) => {
       byCat[e.cat] = (byCat[e.cat] || 0) + e.amount;
@@ -1518,7 +1528,7 @@
     const s = (f) => C.round2(sum(all.filter(f), (e) => e.amount));
     const paid = sum((S.paychecks || []).filter((x) => inR(x.date)), (x) => x.amount);
     return {
-      per, from, to, title, all, list, tot, prevTot, byCat, byAcct, buckets, days, saved, iouIn, paid,
+      per, from, to, title, all, list, tot, prevTot, billsIn, cmpTot: billsIn ? nb(list) : tot, cmpPrev: billsIn ? nb(prevList) : prevTot, byCat, byAcct, buckets, days, saved, iouIn, paid,
       future: to >= t,
       plan: per === 'week' ? 0 : C.round2(sum(S.cats.filter((c) => c.kind === 'fixed'), (c) => budgetOf().amounts[c.id] || 0) + monthPlan(C.monthKey(from))),
       refunds: C.round2(-sum(list.filter((e) => e.amount < 0), (e) => e.amount)),
@@ -1533,8 +1543,10 @@
       let a, b, n;
       if (isW) { a = C.addDays(r.from, -7 * i); b = C.addDays(a, 6); n = C.parse(a).toLocaleDateString('en-US', { month: 'numeric', day: 'numeric' }); }
       else { const mk = C.shiftMonthKey(C.monthKey(r.from), -i); a = mk + '-01'; b = mk + '-' + pad(dim(mk)); n = C.parse(a).toLocaleDateString('en-US', { month: 'short' }); }
-      pts.push({ n, v: sum(S.expenses.filter((e) => counted(e) && (!cat || e.cat === cat) && e.date >= a && e.date <= b), (e) => e.amount) });
+      pts.push({ n, b, v: C.round2(sum(S.expenses.filter((e) => counted(e) && (!cat || e.cat === cat) && !(isW && !cat && e.billId) && e.date >= a && e.date <= b), (e) => e.amount)) });
     }
+    // The average only uses weeks or months after you started logging, so empty ones before that do not pull it down.
+    const first = S.expenses.map((e) => e.date).filter(Boolean).sort()[0] || '9999';
     const bo = budgetOf();
     const plan = cat ? (isFlex(cat) ? 0 : isW ? 0 : bo.amounts[cat] || 0) : (isW ? 0 : plannedSpend());
     const W = 320, H = 160, top = 18, bot = 22, mx = Math.max(plan, ...pts.map((p) => p.v), 1), bw = W / pts.length;
@@ -1547,8 +1559,8 @@
     });
     if (plan) svg += `<line class="tp" x1="0" x2="${W}" y1="${y(plan).toFixed(1)}" y2="${y(plan).toFixed(1)}"/>`;
     svg += '</svg>';
-    const prev = pts.slice(0, -1), avg = sum(prev, (p) => p.v) / prev.length, cur = pts[pts.length - 1].v;
-    return `<select id="rtc"><option value="">All spending</option>${S.cats.map((c) => `<option value="${c.id}" ${c.id === cat ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>${svg}<p class="muted small">${plan ? 'The dashed line is your budget. ' : ''}Average of the ${prev.length} before this one: ${fm(avg)}.${avg && cur > avg * 1.15 ? ' This one is running higher.' : ''}</p>`;
+    const prev = pts.slice(0, -1).filter((p) => p.b >= first), avg = prev.length ? sum(prev, (p) => p.v) / prev.length : 0, cur = pts[pts.length - 1].v;
+    return `<select id="rtc"><option value="">All spending</option>${S.cats.map((c) => `<option value="${c.id}" ${c.id === cat ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>${svg}<p class="muted small">${plan ? 'The dashed line is your budget. ' : ''}${isW && !cat ? 'Bills are left out of the weekly bars. ' : ''}${prev.length ? `Average of the ${prev.length} before this one: ${fm(avg)}.` : 'Nothing logged before this one yet.'}${avg && cur > avg * 1.15 ? ' This one is running higher.' : ''}</p>`;
   }
   function icsText() {
     const t = C.today(), stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');

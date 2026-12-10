@@ -32,10 +32,16 @@ check(Math.abs((await limit()) - fw / 2) < 0.02, 'capped at half of weekly money
   const mo = (d) => d.slice(0, 7), sun = (o) => day(-dow + 7 * o);
   let o = 0; while (o > -8 && mo(sun(o)) === mo(sun(o - 1))) o--;
   const prevSun = sun(o - 1);
-  await fresh({ persona: 'blank', setupDone: true, setupV: 2, tourDone: true, logSeen: 999, lastBackup: today, overCarry: true, overSince: prevSun, expenses: [X('z', prevSun, fw + 60)] });
+  const st = { persona: 'blank', setupDone: true, setupV: 2, tourDone: true, logSeen: 999, lastBackup: today, overCarry: true, overSince: prevSun, expenses: [X('z', prevSun, fw + 60)] };
+  // Before savings tracking started, the note says so instead of claiming last month's savings covered it
+  await fresh(st);
+  await click('[data-act=tab][data-t=budget]');
+  for (let i = 0; i > o; i--) await click('[data-act=wnav][data-d="-1"]');
+  check(/from before savings tracking started does not carry into this month/.test(await ev('document.body.textContent')), 'month before tracking: note says tracking had not started');
+  await fresh(Object.assign({}, st, { leftover: { start: mo(prevSun), before: 0, moved: {} } }));
   await click('[data-act=tab][data-t=budget]');
   for (let i = 0; i > o; i--) await click('[data-act=wnav][data-d="-1"]');
   const t2 = await ev('document.body.textContent');
-  check(/covered by savings, so it does not carry into this month/.test(t2), 'first week of a month explains that last month was covered by savings');
+  check(/does not carry into this month\. It already counts in what last month saved/.test(t2), 'first week of a month explains that last month\'s overspending comes out of savings');
 }
 finish();

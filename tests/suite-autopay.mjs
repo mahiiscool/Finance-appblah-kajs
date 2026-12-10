@@ -99,8 +99,8 @@ check(/Not checked off: Gym \$25\.00/.test(await text()), 'unchecked bill in a f
 const bud = { school: { amounts: { gas: 150 }, foodWeek: 50, income: 1300, savings: {} }, summer: { amounts: {}, foodWeek: 0, pay: 0, freq: 'biweekly', savings: {} } };
 await fresh(done(1000, { budget: bud }));
 await click('[data-act=tab][data-t=budget]'); await click('[data-act=bview][data-v=month]'); await click('[data-act=mnav][data-d="-1"]');
-tx = await text(); const wks = await ev(`document.body.textContent.match(/plus (\\d) weeks of weekly money/)[1]`);
-const typ = 1300 - 150 - 50 * +wks, diff = 650 - typ;
+tx = await text(); const dys = await ev(`document.body.textContent.match(/plus (\\d+) days of weekly money/)[1]`);
+const typ = Math.round((1300 - 150 - Math.round(50 * +dys / 7 * 100) / 100) * 100) / 100, diff = Math.round((650 - typ) * 100) / 100;
 check(/Usually saves/.test(tx) && tx.replace(/\s+/g, '').includes('Usuallysaves$' + typ.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',')), 'typical month = usual income minus whole budget');
 check(tx.includes('$' + Math.abs(diff).toFixed(2) + ' ' + (diff > 0 ? 'more' : 'less') + ' than a typical month'), 'compares this month to a typical one');
 // This month: on track line
