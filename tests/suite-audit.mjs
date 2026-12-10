@@ -36,4 +36,7 @@ const startDay = mAgo(1, 20);
 await fresh(base({ budget: bud({ gas: 150 }), expenses: [X('g', startDay, 68.06, { cat: 'gas', note: '' }), X('n', today, 1)] }));
 tx = await text();
 check(/\$68\.06\s*from /.test(tx) && !/\$81\.94 saved/.test(tx), 'gas month that started partway shows the start date, not savings');
+// Logging a haircut yourself checks off the Haircut bill on Home, even when it cost more than usual
+await fresh(base({ bills: [{ id: 'hb', name: 'Haircut', amount: 42, day: null, cat: 'haircut', added: mAgo(1, 1) }], expenses: [X('h', today, 45, { cat: 'haircut', note: 'Haircut' })] }));
+tx = await text(); check(/1 of 1 paid/.test(tx) && /All paid/.test(tx), 'a logged haircut checks off the Haircut bill');
 finish();

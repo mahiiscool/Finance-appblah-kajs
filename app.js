@@ -512,7 +512,10 @@
     return sum(Object.keys(S.goals), (k) => sum(S.goals[k].contribs.filter((c) => C.monthKey(c.date) === mk && c.bonus), (c) => c.amount));
   }
   const remaining = (i) => C.round2(i.amount - sum(i.payments, (p) => p.amount));
-  const billPaid = (b, mk) => S.expenses.some((e) => e.billId === b.id && C.monthKey(e.date) === mk);
+  // A bill is paid when it was checked off, or when it is the only bill of its type and you logged that type yourself that month
+  // (a haircut that cost a bit more than usual still checks off the Haircut bill).
+  const soleBill = (b) => b.cat !== 'subs' && !isFlex(b.cat) && S.bills.filter((x) => x.cat === b.cat).length === 1;
+  const billPaid = (b, mk) => S.expenses.some((e) => C.monthKey(e.date) === mk && (e.billId === b.id || (!e.billId && e.amount > 0 && e.cat === b.cat && counted(e) && soleBill(b))));
   const STOP = ['and', 'the', 'for', 'bill', 'fund', 'payment'];
   const billWords = (b) => String(b.name || '').toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !STOP.includes(w));
   // The recurring bill a bank charge belongs to: same amount, same month, not checked off yet, and the name matches (or it is the only bill of that type).

@@ -31,6 +31,10 @@
       {
         "type": "fix",
         "text": "The app works offline again. A file it needs for that was emptied by mistake on Dec 5."
+      },
+      {
+        "type": "fix",
+        "text": "Logging a bill type yourself, like a haircut, now checks off that bill on Home even if it cost a little more or less than usual."
       }
     ]
   },
