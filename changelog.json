@@ -1,5 +1,48 @@
 [
   {
+    "v": 60,
+    "date": "2026-12-17",
+    "title": "Savings numbers you can trust",
+    "items": [
+      {
+        "type": "fix",
+        "text": "On track to save no longer counts a paycheck that never came. A payday that went by with nothing logged is left out until you log it, and the month never counts more than your usual pay."
+      },
+      {
+        "type": "fix",
+        "text": "Spending trends no longer stretch once a month bills across the month. Bills count once, and only day to day spending like food and gas grows with the days."
+      },
+      {
+        "type": "fix",
+        "text": "The monthly report and trends skip a month you only tracked part of, so your first month does not make the next one look huge."
+      },
+      {
+        "type": "fix",
+        "text": "Changing Pay it back over now starts with the current week. Past weeks keep the limits they had, so an old cover from savings still matches its week."
+      },
+      {
+        "type": "fix",
+        "text": "When a week runs into a new month, money rolled over from last month stops on the 1st. It already counts as saved in last month."
+      },
+      {
+        "type": "fix",
+        "text": "In January, Savings still shows last year, so December finally shows up in the year it belongs to."
+      },
+      {
+        "type": "fix",
+        "text": "Recent weeks no longer counts rollover as under twice. Under now means that week's own money you did not spend."
+      },
+      {
+        "type": "fix",
+        "text": "The insurance fund counts your car insurance autopay, so it shows the date it will be full instead of a smaller monthly amount."
+      },
+      {
+        "type": "fix",
+        "text": "Autopay bills without a due day no longer show up as missing one every month."
+      }
+    ]
+  },
+  {
     "v": 59,
     "date": "2026-12-10",
     "title": "Simpler for new people",
