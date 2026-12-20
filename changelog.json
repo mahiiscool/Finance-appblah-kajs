@@ -1,5 +1,20 @@
 [
   {
+    "v": 61,
+    "date": "2026-12-20",
+    "title": "Pick the day you got gas",
+    "items": [
+      {
+        "type": "new",
+        "text": "Log a fill up now shows the day you got gas right at the top, with Today, Yesterday, 2 days ago, and 3 days ago buttons. Log it late and it still lands on the right day."
+      },
+      {
+        "type": "new",
+        "text": "Logged a fill up on the wrong day? Tap Wrong day? Change it on the Gas card, or Change the date under Last fill up, and pick the real day. Your last fill up and days ago update to match."
+      }
+    ]
+  },
+  {
     "v": 60,
     "date": "2026-12-17",
     "title": "Savings numbers you can trust",

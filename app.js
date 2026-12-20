@@ -472,7 +472,7 @@
     if (!f.length && !all.length) return h + card('No fill ups yet', '<p class="muted">Log a purchase under Gas and it shows up here with the date you got it and when you added it.</p><button class="btn primary" data-act="logGas">Log a fill up</button>');
     const gaps = []; for (let i = 0; i < f.length - 1; i++) gaps.push(C.daysBetween(f[i + 1].date, f[i].date));
     const row = (a, b) => `<div class="row item"><span>${a}</span><b>${b}</b></div>`, mon = f.filter((e) => C.monthKey(e.date) === mk);
-    if (f.length) h += card('Last fill up', `<p class="big">${C.longDate(f[0].date)}</p><p class="muted">${agoText(f[0].date)}, ${fm(f[0].amount)}</p><p class="muted small">${esc(addedText(f[0]))}</p><button class="mt btn primary" data-act="logGas">Log a fill up</button>`);
+    if (f.length) h += card('Last fill up', `<p class="big">${C.longDate(f[0].date)}</p><p class="muted">${agoText(f[0].date)}, ${fm(f[0].amount)}</p><p class="muted small">${esc(addedText(f[0]))}</p><div class="mt btns"><button class="btn primary" data-act="logGas">Log a fill up</button><button class="btn" data-act="editExp" data-id="${f[0].id}">Change the date</button></div>`);
     if (f.length) h += card('Numbers', row('Fill ups logged', f.length) + row('This month', mon.length + ' for ' + fm(sum(mon, (e) => e.amount))) + row('Average cost', fm(sum(f, (e) => e.amount) / f.length)) + (gaps.length ? row('Average time between', (Math.round(sum(gaps) / gaps.length * 10) / 10) + ' days') : ''));
     const idx = {}; f.forEach((e, i) => { idx[e.id] = i; });
     h += card('Every fill up, ' + all.length + ' in all', all.map((e) => { const i = idx[e.id], why = gasWhy(e);
@@ -488,9 +488,9 @@
     const pct = lim ? sp / lim : 0, cls = C.status(pct);
     let inner = `<p class="big ${sp > lim && lim ? 'r' : ''}">${fm(sp)} <span class="muted med">of ${fm(lim)}</span></p>${lim ? bar(pct, cls) : ''}`;
     if (fills.length) {
-      inner += `<p class="muted">${fills.length} fill up${fills.length === 1 ? '' : 's'}, about ${fm(sp / fills.length)} each. Last one ${C.shortDate(fills[0].date)}, ${agoText(fills[0].date)}.</p>`;
+      inner += `<p class="muted">${fills.length} fill up${fills.length === 1 ? '' : 's'}, about ${fm(sp / fills.length)} each. Last one ${C.shortDate(fills[0].date)}, ${agoText(fills[0].date)}.</p><button class="btn small" data-act="editExp" data-id="${fills[0].id}">Wrong day? Change it</button>`;
       if (lim) inner += sp > lim ? `<p class="r">${fm(sp - lim)} over your gas budget.</p>` : day >= 7 ? `<p class="${pace > lim ? 'y' : 'g'}">On pace for ${fm(pace)} this month${pace > lim ? ', ' + fm(pace - lim) + ' over' : ', so about ' + fm(lim - pace) + ' goes to savings'}.</p>` : `<p class="muted">${fm(lim - sp)} left for gas this month.</p>`;
-    } else { const lf = gasFills()[0]; inner += '<p class="muted">No fill ups logged this month.' + (lf ? ` Last one was ${gasDate(lf.date)}, ${agoText(lf.date)}.` : '') + '</p>'; }
+    } else { const lf = gasFills()[0]; inner += '<p class="muted">No fill ups logged this month.' + (lf ? ` Last one was ${gasDate(lf.date)}, ${agoText(lf.date)}.` : '') + '</p>' + (lf ? `<button class="btn small" data-act="editExp" data-id="${lf.id}">Wrong day? Change it</button>` : ''); }
     const prev = [1, 2, 3].map((n) => { const k = C.shiftMonthKey(mk, -n); return { k, v: monthSpend(k).gas || 0 }; }).filter((x) => x.v > 0);
     const first = S.expenses.map((e) => e.date).filter(Boolean).sort()[0] || '';
     const part = (k) => C.monthKey(first) === k && first > k + '-01';
@@ -1237,7 +1237,7 @@
     ['Change your numbers', 'Your income, weekly money, and bills are all in More, Budget and income. Plan check at the top shows if the plan works. A new weekly amount starts this week, and past weeks keep what they had.', [['Budget and income', 'openMore', { v: 'budgetEdit' }]]],
     ['Updates', 'The app looks for a new version by itself whenever you open it. When one is ready, it asks if you want to update. Tap Update, or Not now to wait. Your data is not touched. You can also check by hand in Settings.', [['Open Settings', 'settings', {}]]],
     ['Customize Home', 'Tap Customize this screen at the bottom of Home, or open it from More or Settings. Use the check box to show or hide a card, and Up and Down to move it. Put it back to the default order any time. It is saved in your backup.', [['Customize Home', 'openMore', { v: 'homeEdit' }]]],
-    ['Gas fill ups', 'The Gas card on Home shows your last fill up and how many days ago it was. Tap Every fill up to see each one with the date you got gas, how long after the one before, and when you added the entry. Tap any of them to fix it. Entries from before this update do not have an added time.', [['Every fill up', 'openMore', { v: 'gas' }]]],
+    ['Gas fill ups', 'The Gas card on Home shows your last fill up and how many days ago it was. Tap Every fill up to see each one with the date you got gas, how long after the one before, and when you added the entry. Tap any of them to fix it. When you log or edit gas, the day you got gas is right at the top with Today, Yesterday, and a few days back, so a fill up you log late still counts on the right day. Wrong day on your last one? Tap Wrong day? Change it on the Gas card, or Change the date under Last fill up. Entries from before this update do not have an added time.', [['Every fill up', 'openMore', { v: 'gas' }]]],
     ['Look and feel', 'In Settings you can pick a theme, a font, and the text size. Pick Shuffle all, Shuffle light, or Shuffle dark to get a different theme every time you open the app. They only change this phone, never your data.', [['Open Settings', 'settings', {}]]],
     ['Extras', 'Settings has an Extras card with optional tools you can switch on. The app starts with just the basics: log spending, stay under your weekly money, and see what you saved or need to pull from savings each month. IOUs adds a tab for money people owe you. Card balances and payoff keeps balances up to date and plans card payoffs. Oil top offs reminds you to check the oil on a schedule you choose, logs each time you add some, and graphs how fast your car uses it. It works for any car, in quarts or liters, miles or kilometers. It shows up in More once it is on, and it is included in your backup.', [['Open Settings', 'settings', {}]]],
     ['Search your spending', 'Budget, History has a search box. Type a name, a store, or an amount. You can also pick a category, a date range or your own dates, the smallest and biggest amount, and the order. It shows how many it found and the total. Tap Clear search to start over.', [['Search', 'openMore', { v: 'search' }]]],
@@ -1983,16 +1983,20 @@
     const onTrip = !e && (pre.trip || !!activeTrip(preDate || C.today())), tripOn = e ? !!e.fromTrip : onTrip;
     const cat = e ? e.cat : preCat || (isFlex(ui.lastCat) ? ui.lastCat : 'food'), acct = e ? e.account : S.lastAccount;
     ui.rcpt = null; ui.rcptDel = false; ui.rcptFor = e ? e.id : null;
+    // Gas shows the date up top, so a fill up you log late still lands on the day you got gas.
+    const gasDay = cat === 'gas', dv = e ? e.date : preDate || C.today(), t0 = C.today();
+    const dayChips = gasDay ? '<div class="btns mt8">' + [[0, 'Today'], [1, 'Yesterday'], [2, '2 days ago'], [3, '3 days ago']].map((x) => { const d = C.addDays(t0, -x[0]); return `<button class="btn small${d === dv ? ' primary' : ''}" type="button" data-act="gasDay" data-v="${d}">${x[1]}</button>`; }).join('') + '</div>' : '';
+    const dateRow = `<label class="f">${gasDay ? 'Day you got gas' : 'Date'}</label><input type="date" name="date" value="${dv}"${gasDay ? ` max="${t0}"` : ''}>${dayChips}`;
     openSheet(`<h2>${e ? (e.amount < 0 ? 'Edit refund' : 'Edit expense') : 'Add expense'}</h2>${e ? `<p class="muted small">${esc(addedText(e))}</p>` : ''}<form data-form="expense"><input type="hidden" name="id" value="${id || ''}">
       <input class="amount" name="amount" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off" value="${e ? Math.abs(e.amount).toFixed(2) : pre.amount ? pre.amount.toFixed(2) : ''}" required>${pre.wish ? `<input type="hidden" name="wish" value="${esc(pre.wish)}">` : ''}${!e && S.trips.length ? `<p class="small b mt8 tripnote" ${onTrip ? '' : 'hidden'}>Trip mode is on, so this counts as trip spending. To change that, open More options.</p>` : ''}
       <label class="f">Spending money</label><div class="chips">${S.cats.filter((c) => c.kind === 'flex').map((c) => `<input type="radio" id="c_${c.id}" name="cat" value="${c.id}" ${c.id === cat ? 'checked' : ''}><label for="c_${c.id}">${esc(c.name)}</label>`).join('')}</div>
       <label class="f">Bills and gas</label><div class="chips">${S.cats.filter((c) => c.kind !== 'flex').map((c) => `<input type="radio" id="c_${c.id}" name="cat" value="${c.id}" ${c.id === cat ? 'checked' : ''}><label for="c_${c.id}">${esc(c.name)}</label>`).join('')}</div>
-      <label class="f">Note</label><input type="text" name="note" autocomplete="off" placeholder="Optional, like Chipotle" value="${esc(e ? e.note : pre.note || '')}">
+      ${gasDay ? dateRow : ''}<label class="f">Note</label><input type="text" name="note" autocomplete="off" placeholder="Optional, like Chipotle" value="${esc(e ? e.note : pre.note || '')}">
       <details class="more" ${e || preDate ? 'open' : ''}><summary>More options <span class="muted small">date, card, refund, someone else, savings</span></summary>
       <label class="check"><input type="checkbox" name="refund" ${e && e.amount < 0 ? 'checked' : ''}>Refund or return, money came back</label>
       <label class="f">Receipt photo</label><div id="rcptbox">${rcptBoxHTML()}</div><input type="file" id="rcptfile" accept="image/*" hidden>
       <label class="f">Card or account</label><select name="account">${S.accounts.map((a) => `<option value="${a.id}" ${a.id === acct ? 'selected' : ''}>${esc(a.name)}${a.last4 ? ' ' + esc(a.last4) : ''}</option>`).join('')}<option value="cash" ${acct === 'cash' ? 'selected' : ''}>Cash or other</option></select>
-      <label class="f">Date</label><input type="date" name="date" value="${e ? e.date : preDate || C.today()}">
+      ${gasDay ? '' : dateRow}
       ${extraOn('ious') || (e && e.forOther) ? `<label class="mt check"><input type="checkbox" name="forOther" data-toggle="personbox" ${e && e.forOther ? 'checked' : ''}>Bought for someone else</label>
       <div id="personbox" ${e && e.forOther ? '' : 'hidden'}><input type="text" name="person" placeholder="Who owes you?" autocomplete="off" value="${esc(e ? e.forOther : '')}"></div>` : ''}
       <label class="f">Paid from</label>${srcOpts(e, tripOn)}
@@ -2304,6 +2308,7 @@
     },
     weekDetail() { ui.tab = 'budget'; ui.more = null; ui.bview = 'week'; ui.wOff = 0; render(); window.scrollTo(0, 0); },
     editExp(d) { addSheet(d.id); },
+    gasDay(d) { const i = $('#sheet input[name=date]'); if (i) i.value = d.v; document.querySelectorAll('#sheet [data-act=gasDay]').forEach((b) => b.classList.toggle('primary', b.dataset.v === d.v)); },
     delExp(d) {
       const e = S.expenses.find((x) => x.id === d.id); if (!e) return;
       revertBal(e); if (e.receipt) V.delFile(e.id);

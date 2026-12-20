@@ -72,7 +72,8 @@ check(tx.includes('Saved in ' + last.slice(0, 4)) && tx.includes(new Date(+last.
 
 // 7. Recent weeks: rollover is not counted as under twice
 await fresh(base({ rollover: true, rollSince: day(-dow - 21), expenses: [X('a', day(-dow - 21), 1), X('b', today, 1)] }));
-tx = await flat();
+// Only the Recent weeks card: on a Sunday the weekly review also shows last week's limit with rollover in it.
+tx = (await flat()).replace(/^.*?Recent weeks/, '').replace(/Bills this month.*$/, '');
 check(!/\$1[12]\d\.\d\d under/.test(tx) && /\$60\.00 under/.test(tx), 'a week with nothing spent is $60 under, not $120');
 
 // 8. Insurance fund: autopay is counted toward the target
