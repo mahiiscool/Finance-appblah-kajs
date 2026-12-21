@@ -552,6 +552,8 @@
     }
     return { amt: b.amount, full, short: C.round2(Math.max(0, ins.target - v)) };
   }
+  // Money you pulled from savings to cover short months. It left savings, so General savings goes down by it.
+  const pulledTot = () => C.round2(sum(Object.values(S.pulled || {})) + sum(Object.values(S.timeOff || {}), (o) => (o && o.moved) || 0));
   function goalTotal(k) {
     const g = S.goals[k];
     let t;
@@ -562,7 +564,7 @@
         sum(S.expenses.filter((e) => e.fromFund && e.date >= st), (e) => e.amount);
     } else t = sum(g.contribs, (c) => c.amount);
     if (k === 'mom') t += sum(S.expenses.filter((e) => e.cat === 'mompay' && counted(e)), (e) => e.amount);
-    if (k === 'gen') t -= sum(S.expenses.filter((e) => e.paidFromSavings), (e) => e.amount);
+    if (k === 'gen') t -= sum(S.expenses.filter((e) => e.paidFromSavings), (e) => e.amount) + pulledTot();
     if (k === 'trip') t -= sum(S.expenses.filter((e) => e.fromTrip), (e) => e.amount);
     return C.round2(t);
   }
@@ -1209,7 +1211,7 @@
     h += goalCard('trip', (trip.target ? `<p class="big ${tripTot < 0 ? 'r' : ''}">${fmPot(tripTot)} <span class="muted med">of ${fm(trip.target)}</span></p>${bar(tripTot / trip.target, 'b')}` : `<p class="big ${tripTot < 0 ? 'r' : ''}">${fmPot(tripTot)}</p><p class="muted">Set a target in Edit if you want a progress bar.</p>`) +
       `<p class="muted small mt8">${trNow ? 'On a trip now: ' + esc(trNow.name) + '.' : trNext ? 'Next trip: ' + esc(trNext.name) + ', ' + C.shortDate(trNext.start) + '.' : 'Going somewhere? Trip mode gives you a daily budget.'}</p><button class="mt8 btn small" data-act="openMore" data-v="trip">Trip mode</button>`);
     // general
-    h += goalCard('gen', `<p class="big ${goalTotal('gen') < 0 ? 'r' : ''}">${fmPot(goalTotal('gen'))}</p><p class="muted small">After one time purchases paid from savings.</p>`);
+    h += goalCard('gen', `<p class="big ${goalTotal('gen') < 0 ? 'r' : ''}">${fmPot(goalTotal('gen'))}</p><p class="muted small">After one time purchases paid from savings${pulledTot() > 0 ? ' and ' + fm(pulledTot()) + ' pulled for short months' : ''}.${goalTotal('gen') < 0 ? ' To fix below zero, tap Add and enter what you already had in savings.' : ''}</p>`);
     return h;
   }
   function goalCard(k, inner) {
@@ -1255,7 +1257,7 @@
     ['Summer budget', 'Tap the School year or Summer tag under the date on Home to switch. In summer the app follows each paycheck until the next one instead of a weekly limit: what is left of it, spending money versus bills, where it went, and about how much you spend a week. Past paychecks shows every earlier one. You can turn this off in Budget and income if you want the weekly limit back.', [['Budget and income', 'openMore', { v: 'budgetEdit' }]]],
     ['Card payoff', 'Turn on Card balances and payoff in Settings, Extras first. Then More, Card payoff. Give each credit card a plan: pay the full statement each month, or pay it off over a number of months (add the interest rate and minimum payment if you know them). Two weeks before the due day the app asks for your balance, compares it with last time, and tells you what to pay. If the balance went up, the payment goes up so you still finish on time. With more than one card, set what you can put toward cards each month. Minimums are paid first, then the plans, and extra goes to the highest interest card. The Card payoff line shows in your plan check.', [['Card payoff', 'openMore', { v: 'cardPayoff' }]]],
     ['Going over', 'If you spend more than your weekly money, next week starts with that much less. To spread it out instead, pick 2, 3, or 4 weeks under Pay it back over in Budget and income, under Rollover. A new choice starts with the current week, so past weeks keep the limits they had. Each week takes back an equal share, never more than half of your weekly money. Go over again and it spreads the new total out again, and anything that does not fit in those weeks is covered by your savings. If a week goes really bad, use Cover with savings on Home. You can turn this off under Rollover too.', []],
-    ['The 1st of the month', 'On the 1st, Home looks at last month: the paychecks you logged versus what the month really cost (your bills plus everything you logged). If you came up short, it tells you exactly how much to pull from savings. Tap I pulled it and your balances update. If a bill was never checked off, it tells you, so the number is right.', [['See this month', 'bview', { v: 'month', go: 1 }]]],
+    ['The 1st of the month', 'On the 1st, Home looks at last month: the paychecks you logged versus what the month really cost (your bills plus everything you logged). If you came up short, it tells you exactly how much to pull from savings. Tap I pulled it and General savings goes down by that much. Tapped it by mistake? In Goals, open History under General savings and tap Undo. If a bill was never checked off, it tells you, so the number is right.', [['See this month', 'bview', { v: 'month', go: 1 }]]],
     ['Refunds and returns', 'Returned something? Open that purchase and tick I returned this, waiting on the refund. Home reminds you until it comes back. When it does, tap It came and the money goes back where the purchase came from: your week, the trip fund, or what a friend owes you.', []],
     ['Paid from', 'Every purchase comes out of one place. Open More options when you log it and pick Paid from: My budget is the normal way. Savings is for a one time thing. Trip spending comes out of the trip fund. Household is ignored. Only one can be picked, so a purchase is never taken out of two places.', []],
     ['Paying for someone else', 'Turn on IOUs in Settings, Extras first. When you pay for a friend, open More options and tick Bought for someone else. It does not count against you, and it shows up in IOUs. If they never pay you back, tap Forgive.', [['Open IOUs', 'tab', { t: 'ious' }]]],
@@ -2498,6 +2500,13 @@
       if (balOn()) { const chk = S.accounts.find((a) => a.type === 'checking'), sav = S.accounts.find((a) => a.type === 'savings'); if (chk && sav) { chk.balance = C.round2((chk.balance || 0) + amt); sav.balance = C.round2((sav.balance || 0) - amt); } }
       save(); render(); toast(fm(amt) + ' pulled from savings for ' + C.monthName(d.mk));
     },
+    // Puts back a pull you marked by mistake. Home asks again if that month is still short.
+    unpull(d) {
+      const amt = C.round2((S.pulled || {})[d.mk] || 0); if (!(amt > 0) || !confirm('Undo the ' + fm(amt) + ' you pulled for ' + C.monthName(d.mk) + '?')) return;
+      delete S.pulled[d.mk];
+      if (balOn()) { const chk = S.accounts.find((a) => a.type === 'checking'), sav = S.accounts.find((a) => a.type === 'savings'); if (chk && sav) { chk.balance = C.round2((chk.balance || 0) - amt); sav.balance = C.round2((sav.balance || 0) + amt); } }
+      save(); closeSheet(); render(); toast(fm(amt) + ' put back in savings');
+    },
     delPay(d) {
       const pc = (S.paychecks || []).find((x) => x.id === d.id); if (!pc) return;
       if (!confirm('Delete the ' + fm(pc.amount) + ' paycheck from ' + C.shortDate(pc.date) + '?')) return;
@@ -2585,8 +2594,8 @@
       const a = $('#sheet input[name=amount]'); if (a) setTimeout(() => a.focus(), 50);
     },
     goalHist(d) {
-      const g = S.goals[d.k], list = g.contribs.slice().sort((a, c) => (a.date < c.date ? 1 : -1));
-      openSheet(`<h2>${esc(g.name)}</h2>${list.length ? list.map((c) => `<div class="item row"><span>${C.shortDate(c.date)} ${esc(c.note)}<br><b>${fm(c.amount)}</b></span><button class="btn small danger" data-act="delContrib" data-k="${d.k}" data-id="${c.id}">Delete</button></div>`).join('') : '<p class="muted">No contributions yet.</p>'}<button class="mt14 btn" data-act="closeSheet">Close</button>`);
+      const g = S.goals[d.k], list = g.contribs.slice().sort((a, c) => (a.date < c.date ? 1 : -1)), pl = d.k === 'gen' ? Object.keys(S.pulled || {}).filter((mk) => S.pulled[mk] > 0).sort().reverse() : [];
+      openSheet(`<h2>${esc(g.name)}</h2>${pl.map((mk) => `<div class="item row"><span>Pulled for ${C.monthName(mk)}<br><b class="r">minus ${fm(S.pulled[mk])}</b></span><button class="btn small danger" data-act="unpull" data-mk="${mk}">Undo</button></div>`).join('')}${list.length ? list.map((c) => `<div class="item row"><span>${C.shortDate(c.date)} ${esc(c.note)}<br><b>${fm(c.amount)}</b></span><button class="btn small danger" data-act="delContrib" data-k="${d.k}" data-id="${c.id}">Delete</button></div>`).join('') : '<p class="muted">No contributions yet.</p>'}<button class="mt14 btn" data-act="closeSheet">Close</button>`);
     },
     delContrib(d) { if (!confirm('Delete this entry?')) return; const g = S.goals[d.k]; g.contribs = g.contribs.filter((c) => c.id !== d.id); save(); closeSheet(); render(); },
     goalEdit(d) {
@@ -3838,7 +3847,7 @@
       if (i.expenseId && !i.settled && !ids.has(i.expenseId)) add('iex' + i.id, 'y', `The IOU with ${esc(i.person)} for ${esc(i.reason || 'a purchase')} is still open, but its purchase was deleted.`, 'Open IOUs', 'tab', { t: 'ious' });
     });
     // goals and funds below zero
-    ['trip', 'gen', 'mom', 'ins'].forEach((k) => { const g = S.goals[k]; if (!g) return; const v = goalTotal(k); if (v < -0.5) add('goal' + k + C.monthKey(t), 'y', `${esc(g.name)} is ${fm(v)} below zero. More was taken out of it than you put in. Add money to it, or change purchases that should not come from it to Paid from My budget.`, 'Open Goals', 'tab', { t: 'goals' }); });
+    ['trip', 'gen', 'mom', 'ins'].forEach((k) => { const g = S.goals[k]; if (!g) return; const v = C.round2(goalTotal(k) + (k === 'gen' ? pulledTot() : 0)); /* pulling for a short month is normal, not a mistake */ if (v < -0.5) add('goal' + k + C.monthKey(t), 'y', `${esc(g.name)} is ${fm(v)} below zero. More was taken out of it than you put in. Add money to it, or change purchases that should not come from it to Paid from My budget.`, 'Open Goals', 'tab', { t: 'goals' }); });
     (S.yearly || []).forEach((y) => { const b = yrBal(y); if (b < -0.004) add('yr' + y.id, 'y', `${esc(y.name)} has ${fm(b)} below zero set aside.`, 'Yearly costs', 'openMore', { v: 'yearly' }); });
     // account balances that are not numbers
     S.accounts.forEach((a) => { if (typeof a.balance !== 'number' || !isFinite(a.balance)) add('acct' + a.id, 'r', `${esc(a.name)} has a balance that is not a number.`, 'Fix it', 'openMore', { v: 'cards' }); });

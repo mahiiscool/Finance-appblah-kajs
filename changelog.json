@@ -1,5 +1,20 @@
 [
   {
+    "v": 65,
+    "date": "2026-12-21",
+    "title": "General savings follows what you pull",
+    "items": [
+      {
+        "type": "change",
+        "text": "When you tap I pulled it for a short month, General savings on the Goals tab now goes down by that amount."
+      },
+      {
+        "type": "new",
+        "text": "Tapped I pulled it by mistake? Open History under General savings and tap Undo."
+      }
+    ]
+  },
+  {
     "v": 64,
     "date": "2026-12-21",
     "title": "Full checkup: bug fixes and polish",

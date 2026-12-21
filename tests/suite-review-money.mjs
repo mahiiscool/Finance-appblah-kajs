@@ -71,4 +71,19 @@ await click('[data-act=refundCame]'); await click('#sheet button[type=submit]');
   await click('[data-act=tab][data-t=budget]'); await click('[data-act=bview][data-v=hist]'); await click(`[data-act=editExp][data-id="${r.id}"]`); await click('#sheet [data-act=delExp]');
   S = await saved(); check(!S.ious[0].settled && S.ious[0].amount === 50, 'deleting that refund opens the IOU again for $50');
 }
+
+// 8. Pulling from savings for a short month lowers General savings, and Undo puts it back
+{
+  const g = goals(); g.gen.contribs = [{ id: 'c1', date: mAgo(2, 5), amount: 500, note: 'Start' }];
+  await fresh(base({ goals: g, leftover: { start: lastMk, before: 0, moved: {} }, paychecks: [{ id: 'p', date: lastMk + '-15', amount: 200 }], expenses: [X('f', lastMk + '-10', 350), X('ok', today, 10)] }));
+  await click('[data-act=pullSav]');
+  let S = await saved(); check(S.pulled[lastMk] === 150, 'pulled $150 for last month');
+  await click('[data-act=tab][data-t=goals]'); tx = await flat();
+  check(/\$350\.00/.test(tx) && /\$150\.00 pulled for short months/.test(tx), 'General savings goes from $500 to $350');
+  await click('[data-act=goalHist][data-k=gen]'); await ev('window.confirm=()=>true'); await click('#sheet [data-act=unpull]');
+  S = await saved(); check(!S.pulled[lastMk] && /\$500\.00/.test(await flat()), 'Undo puts it back to $500');
+  await fresh(base({ goals: goals(), pulled: { [lastMk]: 150 } }));
+  check(!/Check my numbers found/.test(await flat()), 'pulling is not reported as a mistake');
+  await click('[data-act=tab][data-t=goals]'); check(/\$150\.00 below zero/.test(await flat()) && /what you already had in savings/.test(await text()), 'below zero says how to fix it');
+}
 finish();
