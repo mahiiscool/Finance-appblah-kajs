@@ -1,0 +1,214 @@
+// Runs inside the page for suite-stress.mjs. Makes up random lives (pay, bills, purchases, refunds, odd dates), loads each one
+// into the real app, and checks rules that must hold no matter what. Everything is made up. Every life comes from one seed
+// number, so a failure can be replayed exactly: STRESS_SEED=123 STRESS_N=1 node tests/suite-stress.mjs
+'use strict';
+window.STRESS = (() => {
+  const A = window.__app;
+  let rnd; const seedRnd = (s) => { let a = (s * 2654435761) >>> 0; rnd = () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
+  const int = (a, b) => a + Math.floor(rnd() * (b - a + 1)), pick = (l) => l[int(0, l.length - 1)], odds = (p) => rnd() < p, cash = (a, b) => int(a * 100, b * 100) / 100;
+
+  // Dates are worked out here on their own, in UTC, so a date mistake in the app cannot hide by being in the test too.
+  const U = (s) => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)), Y = (n) => new Date(n).toISOString().slice(0, 10);
+  const add = (s, n) => Y(U(s) + n * 864e5), gap = (a, b) => (U(b) - U(a)) / 864e5, mOf = (s) => s.slice(0, 7);
+  const last = (mk) => Y(Date.UTC(+mk.slice(0, 4), +mk.slice(5, 7), 0)), shift = (mk, n) => Y(Date.UTC(+mk.slice(0, 4), +mk.slice(5, 7) - 1 + n, 1)).slice(0, 7);
+  const sun = (s) => add(s, -new Date(U(s)).getUTCDay());
+  const cts = (n) => Math.round(n * 100), tot = (l) => l.reduce((a, x) => a + cts(x.amount), 0), near = (a, b, tol = 0.011) => Math.abs(a - b) <= tol;
+
+  // Half the lives land on days that break money apps: month ends, New Year, leap day, clock changes, Sundays.
+  function someDay() {
+    const y = int(2025, 2030), any = add(y + '-01-01', int(0, 364));
+    if (odds(0.5)) return any;
+    const mk = mOf(any), first = mk + '-01';
+    return pick([first, last(mk), add(first, 1), add(last(mk), -1), y + '-12-31', y + '-12-30', y + '-01-01', y + '-01-02', y + '-01-03', '2028-02-29', '2028-03-01', y + '-03-01', add(sun(y + '-03-14'), 0), add(sun(y + '-11-07'), 0), sun(any), add(sun(any), 6), add(sun(first), 7)]);
+  }
+
+  function life() {
+    const today = someDay(), cur = mOf(today), back = int(1, 5), startMk = shift(cur, -back), from = startMk + '-01';
+    const S = A.blank(); let n = 0; const id = (p) => p + ++n;
+    const mode = odds(0.8) ? 'school' : 'summer';
+    Object.assign(S, { mode, setupDone: true, setupV: 2, tourDone: true, logSeen: 9999, lastBackup: today, overCarryInit: true, billsTidy: true, autoBal: odds(0.5), balSince: from, extrasV: 2,
+      extras: { oil: false, ious: odds(0.3), cards: odds(0.3) }, overCarry: odds(0.85), overSince: from, rollover: odds(0.25), rollSince: from, overSpread: pick([1, 1, 1, 2, 3, 4]), crossSince: pick(['2020-01-05', '2020-01-05', sun(today)]),
+      summerByPay: odds(0.5), payFreq: pick(['weekly', 'biweekly', 'semimonthly', 'monthly']), leftover: { start: shift(startMk, pick([0, 0, 1])), before: 0, moved: {} }, accounts: [{ id: 'chk', name: 'Checking', last4: '', type: 'checking', balance: cash(0, 3000) }, { id: 'sav', name: 'Savings', last4: '', type: 'savings', balance: cash(0, 5000) }] });
+    if (odds(0.1)) S.shortFromSav = false;
+    if (odds(0.1)) S.overSettle = false;
+    // Budget and bills
+    const fixed = S.cats.filter((c) => c.kind === 'fixed').map((c) => c.id), week = pick([0, 25, 40, 60, 60, 75.5, 100, 133.33]);
+    const amounts = {}; fixed.forEach((c) => { amounts[c] = odds(0.7) ? cash(5, 300) : 0; });
+    ['school', 'summer'].forEach((m) => { Object.assign(S.budget[m].amounts, amounts); S.budget[m].foodWeek = m === mode || odds(0.7) ? week : cash(20, 120); });
+    S.budget.school.income = pick([0, 900, 1300, 1300, cash(400, 3000)]); S.budget.summer.pay = pick([0, 700, cash(200, 1500)]); S.budget.summer.freq = pick(['weekly', 'biweekly', 'semimonthly', 'monthly']);
+    if (odds(0.2)) S.fwHist = { [mode]: [{ until: sun(add(from, int(10, 60))), v: cash(20, 100) }] };
+    if (odds(0.15)) { const other = mode === 'school' ? 'summer' : 'school'; const sm = shift(cur, -int(0, back)), sd = add(sm + '-01', int(0, 27)); S.modeLog = [{ mk: '0000-00', mode: other }, Object.assign({ mk: sm, mode }, odds(0.7) ? { d: sd > today ? today : sd } : {})]; }
+    fixed.forEach((c) => { if (c !== 'gas' && amounts[c] && odds(0.75)) { const b = { id: id('b'), name: 'Bill ' + c, amount: amounts[c], day: odds(0.8) ? int(1, 31) : null, cat: c }; if (odds(0.6)) { b.auto = true; b.autoSince = startMk; } S.bills.push(b); } });
+    if (odds(0.5)) for (let i = int(1, 3); i > 0; i--) S.bills.push(Object.assign({ id: id('b'), name: 'Sub ' + i, amount: cash(2, 20), day: int(1, 31), cat: 'subs' }, odds(0.7) ? { auto: true, autoSince: startMk } : {}));
+    // Paychecks: usual, short, late, early, or missing
+    const step = { weekly: 7, biweekly: 14, semimonthly: 15, monthly: 30 }[mode === 'summer' ? S.budget.summer.freq : S.payFreq];
+    const usual = cash(100, 900), skip = pick([0, 0, 0.2, 0.6, 1]);
+    for (let d = add(from, int(0, 13)); d <= today; d = add(d, step)) { if (odds(skip)) continue; const w = add(d, odds(0.2) ? int(-3, 3) : 0); if (w > today || w < from) continue;
+      const p = { id: id('p'), date: w, amount: odds(0.3) ? cash(20, 900) : usual, v: 2, goals: [] }; S.paychecks.push(p);
+      if (odds(0.12)) { const c = { id: id('c'), date: w, amount: cash(5, 60), note: 'From paycheck', fromPay: p.id }; S.goals[pick(['gen', 'trip'])].contribs.push(c); p.goals.push(c.id); } }
+    if (odds(0.15)) S.incomeFix = { [shift(cur, -int(0, back))]: pick([0, cash(0, 2500)]) };
+    // Purchases, with every way of paying, plus refunds
+    if (odds(0.2)) S.yearly.push({ id: 'y1', name: 'Yearly thing', amount: 120, due: add(today, 90), repeat: true, saved: [{ id: id('s'), date: add(from, int(0, gap(from, today))), amount: cash(5, 80) }] });
+    const days = gap(from, today), spendy = pick([0.3, 1, 1, 1.6]);
+    for (let i = int(0, 30 * (back + 1) * 0.7); i > 0; i--) {
+      const e = { id: id('e'), date: add(from, int(0, days)), amount: odds(0.05) ? cash(50, 400) : cash(1, Math.max(3, week / 3 * spendy)), cat: pick(['food', 'food', 'fun', 'shop', 'other', 'amazon', 'gas', 'gas', pick(fixed)]), note: 'Thing ' + i, account: 'chk', source: 'manual' };
+      if (odds(0.12)) { const k = pick(['paidFromSavings', 'fromTrip', 'fromFund', 'household', 'forOther', 'fromYearly']); if (k !== 'fromYearly' || S.yearly.length) e[k] = k === 'forOther' ? 'Sam' : k === 'fromYearly' ? 'y1' : true; }
+      S.expenses.push(e);
+      if (odds(0.07)) { const r = Object.assign({}, e, { id: id('r'), amount: -Math.min(e.amount, cash(1, 60)), date: add(e.date, int(0, 20)) }); if (r.date <= today) S.expenses.push(r); }
+    }
+    if (odds(0.2)) { const d = add(from, int(0, days)); S.covers = [{ id: id('v'), ws: sun(d), amount: cash(5, 60), date: d }]; }
+    if (odds(0.1)) { S.timeOffOn = true; S.timeOff = { [shift(cur, -int(0, 1))]: { income: cash(0, 900), note: '', moved: 0 } }; }
+    return { S, today, cur, from, startMk, hour: pick([0, 6, 12, 23]) };
+  }
+
+  const strip = (h) => h.replace(/<br>/g, ' ').replace(/<[^>]*>/g, '|').replace(/\|+/g, '|');
+  // The bold number on the row with this label, skipping any smaller note under the label.
+  const shown = (h, label) => { const i = h.search(new RegExp('<span[^>]*>' + label)); if (i < 0) return null; const m = h.slice(i).match(/<b[^>r]*>\$([\d,]+\.\d\d)|<b class="r">\$([\d,]+\.\d\d)/); return m ? +(m[1] || m[2]).replace(/,/g, '') : null; };
+  const counts = (e) => !['paidFromSavings', 'fromTrip', 'fromFund', 'household', 'forOther', 'fromYearly'].some((k) => e[k]);
+
+  function one(seed) {
+    seedRnd(seed); const L = life(), bad = [];
+    const rule = (ok, name, info) => { if (!ok) bad.push({ seed, today: L.today, rule: name, info: info === undefined ? '' : typeof info === 'string' ? info : JSON.stringify(info) }); };
+    window.__clock(L.today, L.hour); A.load(L.S);
+    const S = A.S, t = L.today, cur = L.cur, months = []; for (let m = shift(L.startMk, -1); m <= cur; m = shift(m, 1)) months.push(m);
+    const flexCat = (c) => { const x = S.cats.find((y) => y.id === c); return !x || x.kind === 'flex'; };
+    const inM = (mk) => S.expenses.filter((e) => counts(e) && mOf(e.date) === mk), pay = (mk) => tot((S.paychecks || []).filter((p) => mOf(p.date) === mk)) / 100;
+
+    // --- every month: income minus bills minus spending is what was saved, on every screen
+    function ledger(when) {
+      months.forEach((mk) => {
+        const tag = when + ' ' + mk, all = inM(mk), out = tot(all) / 100, co = A.closeOut(mk), o = A.monthOver(mk), lv = A.leftoverOf(mk), done = mk < cur;
+        rule(near(A.monthOut(mk), out), 'month spending is the sum of its purchases', { tag, app: A.monthOut(mk), real: out });
+        rule(near(o.out, out) && near(co.out, out) && near(co.billsPaid + co.logged, out), 'bills plus what you logged is what the month cost', { tag, out, co: co.out, bills: co.billsPaid, logged: co.logged });
+        const fix = (S.incomeFix || {})[mk], got = pay(mk);
+        if (done && typeof fix === 'number') rule(near(A.monthIncome(mk), fix), 'income you typed wins', { tag });
+        else if (done && got > 0) rule(near(A.monthIncome(mk), got), 'income of a finished month is its paychecks', { tag, app: A.monthIncome(mk), got });
+        rule(near(lv, A.monthIncome(mk) - co.billsPaid - co.logged) && near(o.lv, lv), 'income minus bills minus spending is what was saved', { tag, lv, inc: A.monthIncome(mk), out });
+        const cat = Object.values(A.monthSpend(mk)).reduce((a, v) => a + v, 0); rule(near(cat, out), 'spending by type adds up to the month', { tag, cat, out });
+        const bud = S.budget[A.modeFor(mk)], fx = S.cats.filter((c) => c.kind === 'fixed').reduce((a, c) => a + (bud.amounts[c.id] || 0), 0);
+        rule(near(co.plan, fx + A.monthPlan(mk)) && near(A.typicalOf(mk).plan, co.plan), 'every screen has the same budget for a month', { tag, plan: co.plan, typical: A.typicalOf(mk).plan, real: fx + A.monthPlan(mk) });
+        let mp = 0; for (let d = mk + '-01'; d <= last(mk); d = add(d, 1)) mp += A.fwAt(sun(d)) / 7; rule(near(A.monthPlan(mk), mp), 'weekly money of a month is a seventh a day', { tag });
+        const short = Math.max(0, out + co.moved + co.yrm - co.made);
+        if (done) rule(near(co.pull, short), 'what to pull is what the month cost minus what came in', { tag, pull: co.pull, short });
+        rule(co.still >= 0 && near(co.still, Math.max(0, co.pull - co.pulled)), 'still to pull is the pull minus what was pulled', { tag });
+        rule(!(co.still >= 1 && A.leftToMove(mk) > 0), 'never says pull from savings and move to savings for one month', { tag, still: co.still, move: A.leftToMove(mk) });
+        if (!done) {
+          rule(near(co.need, out + co.ahead) && co.ahead >= -0.001, 'what the month needs is spent plus still planned', { tag, need: co.need, out, ahead: co.ahead });
+          rule(near(A.projectedLeftover(mk), A.monthIncome(mk) - co.need), 'on track and still has to come in use the same costs', { tag, proj: A.projectedLeftover(mk), inc: A.monthIncome(mk), need: co.need });
+          // Only days inside this month count as weekly money still to spend, even when the week runs into the next month.
+          const end = last(mk), ws = sun(t), sat = add(ws, 6), stop = sat < end ? sat : end; let fa = Math.max(0, A.weekLimit(ws) - A.weekSpend(ws)) * (gap(t, stop) + 1) / (gap(t, sat) + 1); for (let d = add(sat, 1); d <= end; d = add(d, 1)) fa += A.fwAt(sun(d)) / 7;
+          rule(near(A.flexAhead(mk), fa, 0.02), 'weekly money still to spend stops at the end of the month', { tag, app: A.flexAhead(mk), real: fa });
+          if (near(A.monthIncome(mk), co.made) && !co.moved && !co.yrm) rule(near(Math.max(0, -A.projectedLeftover(mk)), co.pull), 'on track to be short is what still has to come in', { tag, proj: A.projectedLeftover(mk), pull: co.pull });
+        }
+        // The report for the month
+        const r = A.report('month', mk), add2 = (o2) => Object.values(o2).reduce((a, v) => a + v, 0);
+        rule(near(r.tot, out) && near(add2(r.byCat), out) && near(add2(r.byAcct), out) && near(r.buckets.reduce((a, b) => a + b.v, 0), out) && near(r.plan, co.plan), 'the monthly report agrees with the month screen', { tag, tot: r.tot, out, plan: r.plan, co: co.plan });
+      });
+      // Weeks: every purchase with weekly money is in exactly one week
+      let w = sun(months[0] + '-01'), wk = 0; for (; w <= t; w = add(w, 7)) wk += A.weekSpend(w);
+      const fl = tot(S.expenses.filter((e) => counts(e) && flexCat(e.cat) && e.date >= sun(months[0] + '-01'))) / 100;
+      rule(near(wk, fl, 0.03), 'all weeks together are all weekly spending', { when, wk, fl });
+      const y = A.savedThisYear(); rule(near(y.total, y.before + y.months.reduce((a, m) => a + A.leftoverOf(m.mk), 0) - y.spent, 0.03), 'saved this year is its months added up', { when });
+    }
+
+    // --- what the screens really show
+    function screens(when) {
+      [['Home', A.Home()], ['Week', A.WeekView()], ['Goals', A.Goals()], ['Report', A.RecapView()], ['Trends', A.TrendsView()]].concat(months.map((m) => ['Month ' + m, A.MonthView(m)])).forEach(([n, h]) => { const x = strip(h).match(/.{0,40}(NaN|undefined|Infinity|\[object).{0,20}/); rule(!x, 'no broken numbers on any screen', { when, n, x: x && x[0] }); });
+      months.filter((m) => m >= S.leftover.start).forEach((mk) => {
+        const x = A.MonthView(mk), co = A.closeOut(mk), lv = A.leftoverOf(mk), done = mk < cur, tag = when + ' ' + mk;
+        if (done) { const sv = shown(x, lv >= 0 ? 'Saved this month' : 'Over your income'); rule(sv !== null && near(sv, Math.abs(lv)), 'the Month screen shows what was saved', { tag, sv, lv });
+          if (!co.noPay && co.pull >= 0.01) rule(near(shown(x, 'Pull from savings'), co.pull), 'the Month screen shows the pull', { tag }); }
+        else { const pj = A.projectedLeftover(mk), a = shown(x, pj >= 0 ? 'On track to save' : 'On track to be short'), nd = shown(x, 'You need'), mk2 = shown(x, 'Made so far'), sc = shown(x, 'Still has to come in');
+          rule(a !== null && near(a, Math.abs(pj)), 'the Month screen shows on track', { tag, a, pj });
+          rule(nd !== null && near(nd, co.need) && (sc === null ? co.pull < 0.011 : near(sc, nd + co.moved + co.yrm - mk2, 0.021)), 'need minus made is still has to come in, as shown', { tag, nd, mk2, sc }); }
+      });
+      // Can I afford it uses this month's real budget, the same one the Month screen and the report use
+      const left = A.closeOut(cur).plan - A.monthOut(cur), af = A.affordHTML(10, 'food'), at = af.indexOf('whole budget'), m = at < 0 ? null : af.slice(at).match(/<span>\$([\d,]+\.\d\d) (over|left)/);
+      rule(m && near(+m[1].replace(/,/g, '') * (m[2] === 'over' ? -1 : 1), left), 'Can I afford it agrees with the Month screen', { when, shown: m && m[1] + ' ' + m[2], left });
+      const red = A.dataCheck().filter((x) => x.sev === 'r'); rule(!red.length, 'Check my numbers finds no impossible data', { when, red: red.map((x) => x.text) });
+    }
+
+    // --- weekly limits
+    function limits() {
+      if (!S.overCarry && !S.rollover) for (let w = sun(L.from); w <= t; w = add(w, 7)) rule(near(A.weekLimit(w), A.fwAt(w) + A.coverOf(w)), 'with no carry every week has its own limit', { w });
+      const ws = sun(t), base = A.fwAt(ws), lim = A.weekLimit(ws), cov = A.coverOf(ws);
+      rule(isFinite(lim) && lim - cov <= base * (S.rollover ? 2 : 1) + 0.011, 'a limit is never more than one extra week of rollover', { lim, base });
+      // Going over in an earlier week never makes a later week bigger, and never takes back more than was spent.
+      const w0 = sun(add(ws, -7 * int(1, 5)));
+      if (w0 >= L.from) {
+        const all = []; for (let w = w0; w <= add(ws, 28); w = add(w, 7)) all.push(w);
+        const sm = pick([1, 20, 75]), before = all.map(A.weekLimit), e = { id: 'zz', date: add(w0, int(0, 6)), amount: sm, cat: 'food', note: 'Extra', account: 'chk' }; S.expenses.push(e);
+        const after = all.map(A.weekLimit); S.expenses.pop();
+        // Spreading a debt starts its weeks over when you go over again, so single weeks may ease. Only the plain setting is checked week by week.
+        if (S.overSpread === 1) all.forEach((w, i) => { if (i) rule(after[i] <= before[i] + 0.011, 'spending more never raises a later limit', { w0, w, sm, before: before[i], after: after[i] }); });
+        // Every week is only a snapshot of the debt when it is spread or never paid, so the total is only checked on the first week after.
+        rule(before[1] - after[1] <= sm + 0.011, 'the next week never loses more than you spent', { w0, sm, before: before[1], after: after[1] });
+      }
+      // A plain second version of the weekly limit, for the usual settings.
+      if (S.overCarry && !S.rollover && S.overSpread === 1 && !S.fwHist && !(S.modeLog || []).length && S.shortFromSav !== false && S.overSettle !== false && base > 0 && !A.noLimit(ws)) {
+        let c = 0, own = 0, pm = null, w = sun(L.from);
+        for (; ; w = add(w, 7)) {
+          if (pm && mOf(w) !== pm) c = own; pm = mOf(w); const lw = base - c, real = A.weekLimit(w); rule(near(real, lw + A.coverOf(w), 0.02), 'the weekly limit matches a plain second version', { w, app: real, plain: lw + A.coverOf(w) }); if (w === ws) break;
+          const sp = tot(S.expenses.filter((e) => counts(e) && flexCat(e.cat) && e.date >= w && e.date <= add(w, 6))) / 100, over = Math.max(0, sp - lw - A.coverOf(w)); c = over; own = 0;
+          const end = last(mOf(w)); if (over && add(w, 6) > end && w >= S.crossSince) { const nd = gap(end, add(w, 6)), ns = tot(S.expenses.filter((e) => counts(e) && flexCat(e.cat) && e.date > end && e.date <= add(w, 6))) / 100; own = Math.min(over, Math.max(0, ns - base * nd / 7)); }
+        }
+      }
+    }
+
+    // --- money paid from somewhere else never touches the budget, and deleting puts everything back
+    const snap = () => JSON.stringify([months.map((m) => [A.monthOut(m), A.leftoverOf(m), A.closeOut(m), A.monthPlan(m)]), A.weekLimit(sun(t)), A.weekSpend(sun(t)), A.projectedLeftover(cur), ['gen', 'trip', 'ins', 'mom'].map(A.goalTotal)]);
+    const core = () => JSON.stringify([months.map((m) => [A.monthOut(m), A.leftoverOf(m)]), A.weekLimit(sun(t)), A.weekSpend(sun(t)), A.projectedLeftover(cur)]);
+    function separate() {
+      const a = core(), s0 = snap(), d = pick([t, add(t, -int(0, 30))]), flag = pick([{ paidFromSavings: true }, { fromTrip: true }, { fromFund: true }, { household: true }, { forOther: 'Sam' }]);
+      const g0 = A.goalTotal('gen'); S.expenses.push(Object.assign({ id: 'zz', date: d, amount: 33.33, cat: 'food', note: 'Elsewhere', account: 'none' }, flag));
+      rule(core() === a, 'money paid from somewhere else never changes your budget', { flag }); if (flag.paidFromSavings) rule(near(A.goalTotal('gen'), g0 - 33.33), 'paid from savings lowers savings once');
+      A.actions.delExp({ id: 'zz' }); rule(snap() === s0, 'deleting a purchase puts every number back', { flag });
+      // A full refund on the same day leaves no trace
+      S.expenses.push({ id: 'zy', date: d, amount: 41.17, cat: 'food', note: 'Bought', account: 'none' }, { id: 'zz', date: d, amount: -41.17, cat: 'food', note: 'Refund', account: 'none' });
+      rule(core() === a, 'a full refund cancels its purchase', { d }); S.expenses.length -= 2;
+    }
+
+    // --- autopay counts each bill once a month
+    function bills() {
+      const n = S.expenses.length; A.autoPayRun(); rule(S.expenses.length === n, 'autopay never pays a bill twice');
+      const seen = {}; S.expenses.forEach((e) => { if (e.billId) { const k = e.billId + '|' + (e.autoMk || mOf(e.date)); rule(!seen[k], 'a bill is only paid once a month', k); seen[k] = 1; } });
+      S.bills.filter((b) => b.auto).forEach((b) => months.filter((m) => m >= b.autoSince && m < cur).forEach((m) => rule(A.autoDone(b, m), 'every autopay bill of a finished month is paid', { b: b.id, m })));
+    }
+
+    // --- close out every month like a person would, and savings must change by exactly what the months saved
+    function settle() {
+      const done = months.filter((m) => m < cur && m >= S.leftover.start && !A.closeOut(m).noPay);
+      const bal = () => S.accounts.reduce((a, x) => a + x.balance, 0), b0 = bal();
+      done.forEach((m) => {
+        const co = A.closeOut(m), keep = A.leftoverOf(m) - co.moved - co.yrm, mv = A.leftToMove(m), s1 = snap(), had = (S.pulled || {})[m];
+        if (co.still >= 1) { A.actions.pullSav({ mk: m, amt: String(co.still) }); if (had === undefined && odds(0.5)) { A.actions.unpull({ mk: m }); rule(snap() === s1, 'undoing a pull puts every number back', { m }); A.actions.pullSav({ mk: m, amt: String(co.still) }); } }
+        else if (mv) A.actions.moveLeftover({ mk: m });
+        rule(A.closeOut(m).still < 1 && !A.leftToMove(m), 'a closed month stays closed', { m, still: A.closeOut(m).still, mv: A.leftToMove(m) });
+        const moved = (S.leftover.moved[m] || 0) - ((S.pulled || {})[m] || 0) - A.coverIn(m);
+        rule(Math.abs(moved - keep) < 1.011, 'savings changes by exactly what the month saved', { m, moved, keep, lv: A.leftoverOf(m), paydayMoved: co.moved, yr: co.yrm, cover: co.covered });
+      });
+      rule(near(bal(), b0, 0.03), 'moving money between checking and savings never makes or loses any', { b0, b1: bal() });
+      ledger('closed');
+    }
+
+    // --- follow the plan exactly to the end of the month: it must end where On track said it would
+    function onTrack() {
+      const fix0 = S.incomeFix, keep = S.expenses.slice(), inc = A.monthIncome(cur), pj = A.projectedLeftover(cur), ms = A.monthSpend(cur), bud = S.budget[A.modeFor(cur)];
+      S.incomeFix = Object.assign({}, fix0, { [cur]: inc }); const fl = A.flexAhead(cur);
+      S.cats.filter((c) => c.kind === 'fixed').forEach((c) => { const v = (bud.amounts[c.id] || 0) - (ms[c.id] || 0); if (v > 0.004) S.expenses.push({ id: 'f' + c.id, date: t, amount: Math.round(v * 100) / 100, cat: c.id, note: '', account: 'none' }); });
+      if (fl) S.expenses.push({ id: 'ff', date: t, amount: fl, cat: 'food', note: '', account: 'none' });
+      window.__clock(add(last(cur), 1), 9); const end = A.leftoverOf(cur);
+      rule(near(end, pj, 0.021), 'following the plan ends the month where on track said', { pj, end });
+      window.__clock(t, L.hour); S.expenses = keep; S.incomeFix = fix0;
+    }
+
+    const step = (n, f) => { try { f(); } catch (e) { rule(false, 'the app does not crash', n + ': ' + (e.stack || e).toString().slice(0, 300)); } };
+    step('ledger', () => ledger('open')); step('screens', () => screens('open')); step('limits', limits); step('separate', separate); step('bills', bills); step('onTrack', onTrack); step('settle', settle); step('screens2', () => screens('closed'));
+    // Saved money is always whole cents
+    const loose = []; [S.expenses, S.paychecks, S.covers || [], S.accounts.map((a) => ({ amount: a.balance }))].concat(Object.values(S.goals).map((g) => g.contribs)).forEach((l) => l.forEach((x) => { if (Math.round(x.amount * 100) / 100 !== x.amount) loose.push(x.amount); }));
+    Object.values(S.pulled || {}).concat(Object.values(S.leftover.moved)).forEach((v) => { if (Math.round(v * 100) / 100 !== v) loose.push(v); });
+    rule(!loose.length, 'every saved amount is whole cents', loose);
+    return bad;
+  }
+  return { run(from, n) { let bad = []; for (let i = 0; i < n; i++) { let b; try { b = one(from + i); } catch (e) { b = [{ seed: from + i, rule: 'the app does not crash', info: String(e.stack || e).slice(0, 400) }]; } bad = bad.concat(b); } return bad; }, life(seed) { seedRnd(seed); return life(); } };
+})();
