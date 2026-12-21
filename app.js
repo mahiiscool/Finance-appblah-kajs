@@ -887,6 +887,7 @@
     const t = C.today(), mk = C.monthKey(t), b = budgetOf();
     let h = `<div class="head"><h1 class="title">Home</h1><div class="row g8"><button class="helpbtn" data-act="openMore" data-v="guide" aria-label="Help: how to use this app"><span class="q">?</span>Help</button><button class="icon-btn" data-act="settings" aria-label="Settings">${ICON.gear}</button></div></div><div class="sub">${C.longDate(t)}</div><button class="modechip ${S.mode}" data-act="modeSheet" aria-label="Budget mode: ${S.mode === 'school' ? 'school year' : 'summer'}. Tap to change.">${S.mode === 'school' ? ICON.book : ICON.sun}<span>${S.mode === 'school' ? 'School year' : 'Summer'}</span><span class="muted small">Change</span></button>`;
     const ws = C.weekStart(t);
+    h += oilAlertCard();
     h += newsCard();
     const sec = {
       trip: () => tripHomeCard(),
@@ -1239,7 +1240,7 @@
     ['Customize Home', 'Tap Customize this screen at the bottom of Home, or open it from More or Settings. Use the check box to show or hide a card, and Up and Down to move it. Put it back to the default order any time. It is saved in your backup.', [['Customize Home', 'openMore', { v: 'homeEdit' }]]],
     ['Gas fill ups', 'The Gas card on Home shows your last fill up and how many days ago it was. Tap Every fill up to see each one with the date you got gas, how long after the one before, and when you added the entry. Tap any of them to fix it. When you log or edit gas, the day you got gas is right at the top with Today, Yesterday, and a few days back, so a fill up you log late still counts on the right day. Wrong day on your last one? Tap Wrong day? Change it on the Gas card, or Change the date under Last fill up. Entries from before this update do not have an added time.', [['Every fill up', 'openMore', { v: 'gas' }]]],
     ['Look and feel', 'In Settings you can pick a theme, a font, and the text size. Pick Shuffle all, Shuffle light, or Shuffle dark to get a different theme every time you open the app. They only change this phone, never your data.', [['Open Settings', 'settings', {}]]],
-    ['Extras', 'Settings has an Extras card with optional tools you can switch on. The app starts with just the basics: log spending, stay under your weekly money, and see what you saved or need to pull from savings each month. IOUs adds a tab for money people owe you. Card balances and payoff keeps balances up to date and plans card payoffs. Oil top offs reminds you to check the oil on a schedule you choose, logs each time you add some, and graphs how fast your car uses it. It works for any car, in quarts or liters, miles or kilometers. It shows up in More once it is on, and it is included in your backup.', [['Open Settings', 'settings', {}]]],
+    ['Extras', 'Settings has an Extras card with optional tools you can switch on. The app starts with just the basics: log spending, stay under your weekly money, and see what you saved or need to pull from savings each month. IOUs adds a tab for money people owe you. Card balances and payoff keeps balances up to date and plans card payoffs. Oil top offs reminds you to check the oil on a schedule you choose (on the day a check is due, a reminder pops up when you open the app and stays pinned at the top of Home until you log a check or a top off, or delete the car), logs each time you add some, and graphs how fast your car uses it. It works for any car, in quarts or liters, miles or kilometers. It shows up in More once it is on, and it is included in your backup.', [['Open Settings', 'settings', {}]]],
     ['Search your spending', 'Budget, History has a search box. Type a name, a store, or an amount. You can also pick a category, a date range or your own dates, the smallest and biggest amount, and the order. It shows how many it found and the total. Tap Clear search to start over.', [['Search', 'openMore', { v: 'search' }]]],
     ['Spending trends', 'Spending trends in More shows each month as a bar, for all spending or one category, over 6 or 12 months. Below that, every category is marked Up, Down, or Steady, comparing your last 3 months with the 3 before. It needs a few months of logging to say much.', [['Spending trends', 'openMore', { v: 'trends' }]]],
     ['Wishlist', 'Want to buy something? Add it to the Wishlist in More with its price and how long to wait. When the wait is over, the To do card asks if you still want it. Still want it shows if it fits this week or how long it takes to save for it. Skip it adds the price to money you did not spend. I bought it logs the purchase for you.', [['Wishlist', 'openMore', { v: 'wish' }]]],
@@ -2814,13 +2815,15 @@
     spreadInit();
     loadLog();
     LO();
+    let upd = false;
     try {
       const up = sessionStorage.getItem('moneyUpdated');
-      if (up) { sessionStorage.removeItem('moneyUpdated'); const u = JSON.parse(up); ui.tab = u.tab || 'home'; ui.more = u.more || null; setTimeout(() => { toast('Updated to the newest version'); if (ui.more === 'security') fillFaceBox(); }, 400); }
+      if (up) { upd = true; sessionStorage.removeItem('moneyUpdated'); const u = JSON.parse(up); ui.tab = u.tab || 'home'; ui.more = u.more || null; setTimeout(() => { toast('Updated to the newest version'); if (ui.more === 'security') fillFaceBox(); }, 400); }
     } catch (e) {}
     render();
     if (!S.setupDone && !S.expenses.length) setupForm();
     else if (!S.tourDone) setTimeout(tour, 500);
+    else if (!upd) oilAlertPop();
   }
   // A brand new install has nothing to upgrade, so it gets no upgrade messages.
   const fresh = () => !S.setupDone && !S.expenses.length;
@@ -3134,13 +3137,33 @@
     if (!extraOn('oil')) return;
     S.oil.cars.forEach((car) => {
       const st = oilStats(car), du = oilDue(car, st), nm = esc(car.name), tag = car.id + (st.last ? st.last.id : 'new');
-      if (du.checkDue) {
-        const bits = [du.inDays != null && du.inDays <= 0 ? plural(du.days, 'day') + ' since the last check' : '', du.since != null && car.everyDist && du.since >= car.everyDist ? 'about ' + oilDist(du.since, car) + ' since the last check' : ''].filter(Boolean);
-        add('oil' + tag, `Check the oil in your ${nm}. ${bits.length ? bits.join(', and ') + '.' : ''} Log it, even if it did not need any.`, 'oilLog', 'Log it', { car: car.id, kind: 'add' }, 'y');
-      }
+      // A due oil check is not a To do item. It is the pinned alert at the top of Home, which has no Later.
       if (du.chDue) add('oilchg' + car.id + st.lastChange.id, `Oil change due for your ${nm}. It has been ${plural(du.chDays, 'day')}${du.chSince != null ? ' and about ' + oilDist(du.chSince, car) : ''} since the last one.`, 'oilLog', 'I changed it', { car: car.id, kind: 'change' }, 'y');
       if (du.burn) add('oilburn' + tag, `Your ${nm} has been using about ${oilVol(st.rrate, car)} per 1,000 ${car.dist} lately, more than your limit of ${oilVol(car.burnMl, car)}. Worth having it looked at.`, 'openMore', 'See the graph', { v: 'oil' }, 'r');
     });
+  }
+
+  // ----- oil: the check alert -----
+  // Every car whose oil check is due. Only logging a check, a top off, or an oil change (or deleting the car) clears it.
+  function oilDueCars() {
+    if (!extraOn('oil')) return [];
+    return S.oil.cars.map((car) => { const st = oilStats(car), du = oilDue(car, st); return { car, du }; }).filter((x) => x.du.checkDue);
+  }
+  function oilDueWhy(car, du) {
+    const bits = [du.inDays != null && du.inDays <= 0 ? plural(du.days, 'day') + ' since the last check' : '', du.since != null && car.everyDist && du.since >= car.everyDist ? 'about ' + oilDist(du.since, car) + ' since the last check' : ''].filter(Boolean);
+    return bits.length ? bits.join(', and ') + '.' : '';
+  }
+  const oilDueBtns = (car) => `<div class="btns"><button class="btn small primary" data-act="oilLog" data-car="${car.id}" data-kind="add">I added oil</button><button class="btn small" data-act="oilLog" data-car="${car.id}" data-kind="check">Checked, fine</button></div>`;
+  // Pinned to the very top of Home, whatever the Home layout says. No Later or Hide button on purpose.
+  function oilAlertCard() {
+    const due = oilDueCars(); if (!due.length) return '';
+    return card('Check your oil', due.map(({ car, du }) => `<div class="item oilalert"><p class="med r">Time to check the oil in your ${esc(car.name)}</p><p class="muted small">${oilDueWhy(car, du)} Pull the dipstick and log what you find, even if it did not need any. This stays here until you do.</p>${oilDueBtns(car)}</div>`).join(''), 'warn');
+  }
+  // The pop up when the app is first opened on a day a check is due.
+  function oilAlertPop() {
+    const due = oilDueCars(); if (!due.length) return false;
+    openSheet(`<h2>Time to check your oil</h2>${due.map(({ car, du }) => `<div class="item oilalert"><p class="med r">${esc(car.name)}</p><p class="muted small">${oilDueWhy(car, du)} Pull the dipstick and log what you find, even if it did not need any.</p>${oilDueBtns(car)}</div>`).join('')}<p class="muted small mt">This reminder stays at the top of Home until you log it.</p><div class="btns sheetbar"><button class="btn" type="button" data-act="closeSheet">Not right now</button></div>`);
+    return true;
   }
 
   // ----- oil: the screen -----
