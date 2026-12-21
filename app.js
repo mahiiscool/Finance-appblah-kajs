@@ -362,7 +362,9 @@
     const got = loggedPay(mk), typed = typeof fix === 'number', made = typed ? fix : got;
     const bills = C.round2(sum(S.cats.filter((c) => c.kind === 'fixed'), (c) => b.amounts[c.id] || 0)), weekly = monthPlan(mk), need = C.round2(bills + weekly);
     const days = paydaysIn(mk, done ? null : t), per = checkFor(mk);
-    const expected = days ? C.round2(days.length * per) : null, gap = expected === null ? 0 : C.round2(expected - got), missed = expected === null ? null : gap >= per / 2 ? gap : 0;
+    // While the month runs, a payday only counts as missed once it has passed. Today's paycheck is not missed yet.
+    const past = days && !done ? days.filter((d) => d < t) : days, gap = past ? C.round2(past.length * per - got) : 0;
+    const expected = days ? C.round2(days.length * per) : null, missed = expected === null ? null : gap >= per / 2 ? gap : 0;
     const moved = payMoved(mk), yrm = yrMoved(mk), out = monthOut(mk), billsPaid = monthBillsPaid(mk);
     const planShort = C.round2(Math.max(0, need + moved + yrm - made)), realShort = C.round2(Math.max(0, out + moved + yrm - made));
     const pull = done ? realShort : planShort, pulled = C.round2(((S.pulled || {})[mk] || 0) + ((offOf(mk) || {}).moved || 0));
@@ -453,8 +455,10 @@
   // ---------- gas: every fill up, newest first ----------
   function agoText(d) { const n = C.daysBetween(d, C.today()); return n <= 0 ? 'today' : n === 1 ? 'yesterday' : n + ' days ago'; }
   const gasDate = (d) => C.shortDate(d) + (d.slice(0, 4) !== C.today().slice(0, 4) ? ', ' + d.slice(0, 4) : '');
+  // Newest first. Two on the same day go by when you added them.
+  const newestFirst = (a, c) => (a.date < c.date ? 1 : a.date > c.date ? -1 : (c.addedAt || '') < (a.addedAt || '') ? -1 : 1);
   function gasFills() {
-    return S.expenses.filter((e) => e.cat === 'gas' && e.amount > 0 && counted(e)).sort((a, c) => (a.date < c.date ? 1 : a.date > c.date ? -1 : (c.addedAt || '') < (a.addedAt || '') ? -1 : 1));
+    return S.expenses.filter((e) => e.cat === 'gas' && e.amount > 0 && counted(e)).sort(newestFirst);
   }
   // When you put the entry in, which can differ from the day you got gas.
   function addedText(e) {
@@ -464,7 +468,7 @@
     return 'Added ' + (ymd === C.today() ? 'today' : gasDate(ymd)) + ' at ' + d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) + '.';
   }
   // Every gas purchase, including ones that do not count toward your own totals.
-  const gasAll = () => S.expenses.filter((e) => e.cat === 'gas' && e.amount > 0).sort((a, c) => (a.date < c.date ? 1 : a.date > c.date ? -1 : (c.addedAt || '') < (a.addedAt || '') ? -1 : 1));
+  const gasAll = () => S.expenses.filter((e) => e.cat === 'gas' && e.amount > 0).sort(newestFirst);
   const gasWhy = (e) => (e.forOther ? 'Bought for ' + esc(e.forOther) : e.household ? 'Household' : e.paidFromSavings ? 'Paid from savings' : e.fromTrip ? 'Trip spending' : e.fromFund ? 'Insurance fund' : e.fromYearly ? 'Yearly cost' : '');
   function GasView() {
     const f = gasFills(), all = gasAll(), t = C.today(), mk = C.monthKey(t);
@@ -482,7 +486,7 @@
   function gasCard() {
     const gas = S.cats.find((c) => c.id === 'gas'); if (!gas) return '';
     const t = C.today(), mk = C.monthKey(t), lim = budgetOf().amounts.gas || 0;
-    let fills = S.expenses.filter((e) => counted(e) && e.cat === 'gas' && C.monthKey(e.date) === mk).sort((a, c) => (a.date < c.date ? 1 : -1));
+    let fills = S.expenses.filter((e) => counted(e) && e.cat === 'gas' && C.monthKey(e.date) === mk).sort(newestFirst);
     if (!lim && !fills.length && !gasFills().length) return '';
     const sp = C.round2(sum(fills, (e) => e.amount)); fills = fills.filter((e) => e.amount > 0); const day = +t.slice(8), days = dim(mk), pace = C.round2(sp / day * days);
     const pct = lim ? sp / lim : 0, cls = C.status(pct);
@@ -1977,6 +1981,20 @@
     if (e && e.fromYearly) o.push(['yearly', 'Yearly cost, from what you set aside']);
     return '<div class="srcs">' + o.map((x) => `<label class="check"><input type="radio" name="src" value="${x[0]}" ${x[0] === cur ? 'checked' : ''}>${x[1]}</label>`).join('') + '</div>';
   }
+  // The date row on the Add sheet. Gas gets it up top with Today, Yesterday, and a few days back.
+  function dateRowHTML(gasDay, dv) {
+    const t0 = C.today();
+    const dayChips = gasDay ? '<div class="btns mt8">' + [[0, 'Today'], [1, 'Yesterday'], [2, '2 days ago'], [3, '3 days ago']].map((x) => { const d = C.addDays(t0, -x[0]); return `<button class="btn small${d === dv ? ' primary' : ''}" type="button" data-act="gasDay" data-v="${d}">${x[1]}</button>`; }).join('') + '</div>' : '';
+    return `<label class="f">${gasDay ? 'Day you got gas' : 'Date'}</label><input type="date" name="date" value="${dv}"${gasDay ? ` max="${t0}"` : ''}>${dayChips}`;
+  }
+  // Switching to or from Gas moves the date row, keeping the date you picked.
+  function dateRowFor(f, cat) {
+    const row = f.querySelector('#daterow'), top = f.querySelector('#datetop'), more = f.querySelector('#datemore'); if (!row || !top || !more) return;
+    const gasDay = cat === 'gas', where = gasDay ? top : more; if (row.parentNode === where) return;
+    const i = row.querySelector('input[name=date]'); let dv = (i && i.value) || C.today();
+    if (gasDay && dv > C.today()) dv = C.today();
+    row.innerHTML = dateRowHTML(gasDay, dv); where.appendChild(row);
+  }
   function addSheet(id, preCat, preDate, pre) {
     const e = id ? S.expenses.find((x) => x.id === id) : null;
     pre = pre || {};
@@ -1985,19 +2003,18 @@
     const cat = e ? e.cat : preCat || (isFlex(ui.lastCat) ? ui.lastCat : 'food'), acct = e ? e.account : S.lastAccount;
     ui.rcpt = null; ui.rcptDel = false; ui.rcptFor = e ? e.id : null;
     // Gas shows the date up top, so a fill up you log late still lands on the day you got gas.
-    const gasDay = cat === 'gas', dv = e ? e.date : preDate || C.today(), t0 = C.today();
-    const dayChips = gasDay ? '<div class="btns mt8">' + [[0, 'Today'], [1, 'Yesterday'], [2, '2 days ago'], [3, '3 days ago']].map((x) => { const d = C.addDays(t0, -x[0]); return `<button class="btn small${d === dv ? ' primary' : ''}" type="button" data-act="gasDay" data-v="${d}">${x[1]}</button>`; }).join('') + '</div>' : '';
-    const dateRow = `<label class="f">${gasDay ? 'Day you got gas' : 'Date'}</label><input type="date" name="date" value="${dv}"${gasDay ? ` max="${t0}"` : ''}>${dayChips}`;
+    const gasDay = cat === 'gas', dv = e ? e.date : preDate || C.today();
+    const dateRow = `<div id="daterow">${dateRowHTML(gasDay, dv)}</div>`;
     openSheet(`<h2>${e ? (e.amount < 0 ? 'Edit refund' : 'Edit expense') : 'Add expense'}</h2>${e ? `<p class="muted small">${esc(addedText(e))}</p>` : ''}<form data-form="expense"><input type="hidden" name="id" value="${id || ''}">
       <input class="amount" name="amount" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off" value="${e ? Math.abs(e.amount).toFixed(2) : pre.amount ? pre.amount.toFixed(2) : ''}" required>${pre.wish ? `<input type="hidden" name="wish" value="${esc(pre.wish)}">` : ''}${!e && S.trips.length ? `<p class="small b mt8 tripnote" ${onTrip ? '' : 'hidden'}>Trip mode is on, so this counts as trip spending. To change that, open More options.</p>` : ''}
       <label class="f">Spending money</label><div class="chips">${S.cats.filter((c) => c.kind === 'flex').map((c) => `<input type="radio" id="c_${c.id}" name="cat" value="${c.id}" ${c.id === cat ? 'checked' : ''}><label for="c_${c.id}">${esc(c.name)}</label>`).join('')}</div>
       <label class="f">Bills and gas</label><div class="chips">${S.cats.filter((c) => c.kind !== 'flex').map((c) => `<input type="radio" id="c_${c.id}" name="cat" value="${c.id}" ${c.id === cat ? 'checked' : ''}><label for="c_${c.id}">${esc(c.name)}</label>`).join('')}</div>
-      ${gasDay ? dateRow : ''}<label class="f">Note</label><input type="text" name="note" autocomplete="off" placeholder="Optional, like Chipotle" value="${esc(e ? e.note : pre.note || '')}">
+      <div id="datetop">${gasDay ? dateRow : ''}</div><label class="f">Note</label><input type="text" name="note" autocomplete="off" placeholder="Optional, like Chipotle" value="${esc(e ? e.note : pre.note || '')}">
       <details class="more" ${e || preDate ? 'open' : ''}><summary>More options <span class="muted small">date, card, refund, someone else, savings</span></summary>
       <label class="check"><input type="checkbox" name="refund" ${e && e.amount < 0 ? 'checked' : ''}>Refund or return, money came back</label>
       <label class="f">Receipt photo</label><div id="rcptbox">${rcptBoxHTML()}</div><input type="file" id="rcptfile" accept="image/*" hidden>
       <label class="f">Card or account</label><select name="account">${S.accounts.map((a) => `<option value="${a.id}" ${a.id === acct ? 'selected' : ''}>${esc(a.name)}${a.last4 ? ' ' + esc(a.last4) : ''}</option>`).join('')}<option value="cash" ${acct === 'cash' ? 'selected' : ''}>Cash or other</option></select>
-      ${gasDay ? '' : dateRow}
+      <div id="datemore">${gasDay ? '' : dateRow}</div>
       ${extraOn('ious') || (e && e.forOther) ? `<label class="mt check"><input type="checkbox" name="forOther" data-toggle="personbox" ${e && e.forOther ? 'checked' : ''}>Bought for someone else</label>
       <div id="personbox" ${e && e.forOther ? '' : 'hidden'}><input type="text" name="person" placeholder="Who owes you?" autocomplete="off" value="${esc(e ? e.forOther : '')}"></div>` : ''}
       <label class="f">Paid from</label>${srcOpts(e, tripOn)}
@@ -2728,6 +2745,8 @@
       if (el.dataset.re) { if (el.tagName === 'SELECT') render(); else setTimeout(renderWhenIdle, 0); }
       return;
     }
+    if (el.name === 'cat' && el.type === 'radio') { const f = el.closest('form[data-form=expense]'); if (f) dateRowFor(f, el.value); }
+    if (el.name === 'date' && el.type === 'date' && el.closest('#daterow')) document.querySelectorAll('#sheet [data-act=gasDay]').forEach((b) => b.classList.toggle('primary', b.dataset.v === el.value));
     if (el.name === 'date' && el.type === 'date' && S && S.trips && S.trips.length) {
       const f = el.closest('form[data-form=expense]'), tb = f && f.querySelector('input[name=src][value=trip]');
       if (f && tb && !f.querySelector('input[name=id]').value) {
@@ -2799,7 +2818,7 @@
   // was sized for that, so those weeks keep it. Only needed when such a cover exists.
   function spreadInit() { if (!S.spreadHist && (S.overSpread || 1) > 1 && (S.covers || []).some((c) => c.ws < '2026-12-06')) { S.spreadHist = [{ until: '2026-12-06', v: 1 }]; save(); } }
   function startSession() {
-    fails = 0; hiddenAt = 0; ui.tab = 'home'; ui.more = null;
+    fails = 0; hiddenAt = 0; shownDay = C.today(); ui.tab = 'home'; ui.more = null;
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) { /* not supported */ }
     if (S.autoBal && !S.balSince) { S.balSince = C.today(); save(); }
     extrasInit(); extrasDefaults(); homeInit(); featuresInit(); moneyTidy();
@@ -2929,6 +2948,14 @@
     if (S.persona !== 'blank') { S.bills.forEach((b) => { b.asked = true; }); noBillCats().forEach((c) => { S.dismissed['nb' + c.id] = true; }); }
     S.askInit = true; save();
   }
+  // Coming back to the app after a while (with no PIN it never locks) counts as opening it again:
+  // today's date and numbers are redrawn, and a due oil check pops up if nothing else is open.
+  let shownDay = C.today();
+  function resumed() {
+    shownDay = C.today();
+    renderWhenIdle();
+    if (!$('#sheet').innerHTML && S.setupDone && S.tourDone) oilAlertPop();
+  }
   async function lock() {
     await flush(); V.lock(); S = null; closeSheet(); showLock();
   }
@@ -2936,6 +2963,7 @@
     document.body.classList.toggle('hidden', document.hidden);
     if (document.hidden) { hiddenAt = Date.now(); await flush(); }
     else if (S && hiddenAt && Date.now() - hiddenAt > MIN5 && !V.isAuto()) lock();
+    else if (S && hiddenAt && (Date.now() - hiddenAt > MIN5 || C.today() !== shownDay)) resumed();
     if (!document.hidden) checkUpdate();
   });
   window.addEventListener('online', () => checkUpdate(true));

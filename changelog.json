@@ -1,5 +1,29 @@
 [
   {
+    "v": 63,
+    "date": "2026-12-21",
+    "title": "Bug fixes",
+    "items": [
+      {
+        "type": "fix",
+        "text": "Coming back to the app after a while now refreshes it, so Home shows today's date and numbers right away, and a due oil check pops up like it does when you first open the app."
+      },
+      {
+        "type": "fix",
+        "text": "On payday, the month screen no longer says your paycheck was missed before you have had a chance to log it."
+      },
+      {
+        "type": "fix",
+        "text": "When you switch a purchase to Gas, the day you got gas now moves up top with the Today and Yesterday buttons. Switching away from Gas puts the date back in More options."
+      },
+      {
+        "type": "fix",
+        "text": "With two fill ups on the same day, Wrong day? Change it on the Gas card now opens the one you added last."
+      }
+    ]
+  },
+
+  {
     "v": 62,
     "date": "2026-12-21",
     "title": "Oil check reminder you can't miss",
