@@ -1,5 +1,68 @@
 [
   {
+    "v": 64,
+    "date": "2026-12-21",
+    "title": "Full checkup: bug fixes and polish",
+    "items": [
+      {
+        "type": "fix",
+        "text": "Run setup again no longer risks wiping your budget. It now offers Keep my numbers, and starting over asks you first."
+      },
+      {
+        "type": "fix",
+        "text": "Going through setup again without changing anything no longer moves your income by a cent or overwrites a different summer amount."
+      },
+      {
+        "type": "fix",
+        "text": "An autopay bill you left off for a month is no longer called late, overdue, or still to pay."
+      },
+      {
+        "type": "fix",
+        "text": "Making a bill cheaper or deleting it now lowers your monthly budget too, so your plan is not too high. A bigger budget you typed yourself stays."
+      },
+      {
+        "type": "fix",
+        "text": "Moving an autopay payment to the last day of the month before no longer makes this month look unpaid."
+      },
+      {
+        "type": "fix",
+        "text": "Past months and their reports now compare with the budget you had back then, school year or summer."
+      },
+      {
+        "type": "fix",
+        "text": "A savings goal or fund that went under zero now says below zero in red instead of looking like money you have."
+      },
+      {
+        "type": "fix",
+        "text": "After you pay a yearly cost, next year's monthly amount is right. Deleting that payment brings the old due date back."
+      },
+      {
+        "type": "fix",
+        "text": "In summer, a refund now adds back to what is left of your paycheck."
+      },
+      {
+        "type": "fix",
+        "text": "Deleting a refund puts back what a friend owes you."
+      },
+      {
+        "type": "fix",
+        "text": "If a save ever fails, the app tries again instead of forgetting it."
+      },
+      {
+        "type": "change",
+        "text": "With Card balances off, the app stops asking about card payments and balances."
+      },
+      {
+        "type": "change",
+        "text": "Bills you paid in full show green instead of orange. Deleting a bill or an account asks first."
+      },
+      {
+        "type": "change",
+        "text": "If a bill is checked off because you logged it yourself, tapping it tells you which purchase did it."
+      }
+    ]
+  },
+  {
     "v": 63,
     "date": "2026-12-21",
     "title": "Bug fixes",

@@ -12,6 +12,8 @@
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
   const fm = (n) => C.money(n);
+  // fm never shows a minus, so anything that can go below zero says so in words.
+  const fmPot = (n) => fm(n) + (n < -0.004 ? ' below zero' : ''), fmBack = (n) => fm(n) + (n < -0.004 ? ' back' : '');
   const mahi = () => !S || S.persona !== 'blank';
   // Hash of Mahi's setup password (salted with money-app|). Only a deterrent: it keeps people from loading his preset budget by accident.
   const MAHI_PASS = 'dbdf7247f631e3890c6fe62433b28eae3c0cc67852c92bf87f176ebada2aaf33';
@@ -122,11 +124,14 @@
 
   // ---------- persistence ----------
   function save() { dirty = true; clearTimeout(saveT); saveT = setTimeout(flush, 350); }
+  // One save at a time. A save that fails stays marked as unsaved, so the next change or closing the app tries again.
+  let saving = null;
   async function flush() {
     clearTimeout(saveT);
+    while (saving) { try { await saving; } catch (e) { /* the flush that started it reports it */ } }
     if (dirty && S && V.isUnlocked()) {
-      dirty = false;
-      try { await V.save(S); } catch (e) { toast('Could not save. Try backing up.'); }
+      dirty = false; saving = V.save(S);
+      try { await saving; } catch (e) { dirty = true; toast('Could not save. Try backing up.'); } finally { saving = null; }
     }
   }
 
@@ -137,10 +142,11 @@
   // A refund goes back where the purchase came from: savings, the trip fund, the insurance fund, or someone else.
   const refundFlags = (e) => ({ paidFromSavings: !!e.paidFromSavings, fromTrip: !!e.fromTrip, fromFund: !!e.fromFund, household: !!e.household, forOther: e.forOther || '', fromYearly: e.fromYearly || '' });
   // A return on something bought for someone else lowers what they owe you. Returns text for the toast.
-  function iouRefund(e, amount) {
+  // The refund remembers what it took off, so deleting it puts the IOU back.
+  function iouRefund(e, amount, refund) {
     const i = e.forOther ? S.ious.find((x) => x.expenseId === e.id && !x.settled) : null; if (!i) return '';
     const cut = C.round2(Math.min(amount, remaining(i))); if (!(cut > 0)) return '';
-    i.amount = C.round2(i.amount - cut); i.refunded = C.round2((i.refunded || 0) + cut);
+    i.amount = C.round2(i.amount - cut); i.refunded = C.round2((i.refunded || 0) + cut); refund.iouCut = { id: i.id, v: cut };
     if (remaining(i) <= 0.004) i.settled = true;
     return i.settled ? '. ' + i.person + ' owes nothing now.' : '. ' + i.person + ' now owes ' + fm(remaining(i)) + '.';
   }
@@ -229,6 +235,14 @@
     Object.keys(need).forEach((c) => ['school', 'summer'].forEach((m) => { const a = S.budget[m].amounts; if ((a[c] || 0) < need[c]) { a[c] = need[c]; ch = true; } }));
     return ch;
   }
+  // Runs a change to the bills. A budget amount that was just the total of its bills follows them down too, so a cheaper
+  // or deleted bill does not leave money planned for it. A bigger amount you typed yourself stays.
+  const billTot = () => { const o = {}; S.bills.forEach((x) => { if (x.cat !== 'subs' && !isFlex(x.cat)) o[x.cat] = C.round2((o[x.cat] || 0) + x.amount); }); return o; };
+  function changeBills(fn) {
+    const was = billTot(); fn(); const now = billTot();
+    Object.keys(was).forEach((c) => ['school', 'summer'].forEach((m) => { const a = S.budget[m].amounts; if (was[c] > 0 && a[c] === was[c]) a[c] = now[c] || 0; }));
+    return coverBills();
+  }
   // A bill with its own type keeps the type's name in step with the bill's name.
   function renameOwnCat(bill, was) { const c = S.cats.find((x) => x.id === bill.cat); if (c && c.custom && bill.name && c.name === was) c.name = bill.name.slice(0, 40); }
   // Bill type choices: monthly fixed costs only, so a bill never eats your weekly money.
@@ -248,7 +262,7 @@
     const t = C.today(), pcs = (S.paychecks || []).filter((x) => x.date <= t), dates = [...new Set(pcs.map((x) => x.date))].sort();
     return dates.map((d, i) => {
       const end = dates[i + 1] ? C.addDays(dates[i + 1], -1) : null, last = !dates[i + 1];
-      const inR = (e) => counted(e) && e.amount > 0 && e.date >= d && (!end || e.date <= end);
+      const inR = (e) => counted(e) && e.date >= d && (!end || e.date <= end);
       const ex = S.expenses.filter(inR), by = {};
       ex.forEach((e) => { by[e.cat] = (by[e.cat] || 0) + e.amount; });
       return { start: d, end, last, amount: C.round2(sum(pcs.filter((x) => x.date === d), (x) => x.amount)), spent: C.round2(sum(ex, (e) => e.amount)), flex: C.round2(sum(ex.filter((e) => isFlex(e.cat)), (e) => e.amount)), by };
@@ -269,7 +283,8 @@
     h += `<div class="row mt12"><span>Spending money</span><b>${fm(p.flex)}</b></div><div class="row"><span>Bills and fixed costs</span><b>${fm(bills)}</b></div><div class="row"><span>Day ${days} of about ${Math.max(days, C.daysBetween(p.start, np))}</span><b>${toNext > 0 ? 'Payday in ' + toNext + ' day' + (toNext === 1 ? '' : 's') : 'Payday is due'}</b></div>`;
     h += `<p class="tc muted small mt8">About ${fm(wk)} a week on spending money so far. No weekly limit, just where your paycheck is going.</p>`;
     const keys = Object.keys(p.by).filter((k) => p.by[k] > 0.004).sort((a, c) => p.by[c] - p.by[a]);
-    if (keys.length) h += '<p class="label mt">Where it went</p>' + keys.map((k) => `<div class="rline"><div class="row"><span>${esc(catName(k))}</span><b>${fm(p.by[k])} <span class="muted small">${Math.round(p.by[k] / p.spent * 100)}%</span></b></div>${bar(p.by[k] / p.spent, 'b')}</div>`).join('');
+    const tot = sum(keys, (k) => p.by[k]);
+    if (keys.length) h += '<p class="label mt">Where it went</p>' + keys.map((k) => `<div class="rline"><div class="row"><span>${esc(catName(k))}</span><b>${fm(p.by[k])} <span class="muted small">${Math.round(p.by[k] / tot * 100)}%</span></b></div>${bar(p.by[k] / tot, 'b')}</div>`).join('');
     return card('This paycheck', h + btns + (per.length > 1 ? '<button class="mt8 btn small" data-act="payHistory">Past paychecks</button>' : '') + '<p class="muted small mt8">How this works: in summer the app follows each paycheck until the next one instead of a weekly limit. It shows what is left of it, what went to spending money versus bills, and about how much you spend a week. Prefer a strict weekly budget in summer too? You can switch back any time.</p><button class="mt8 btn small" data-act="summerWeekly">Use a weekly limit instead</button>');
   }
   // The weekly spending money card, used on Home and in Budget > Week.
@@ -397,7 +412,7 @@
   }
   function offPlan(mk) {
     const o = offOf(mk); if (!o) return null;
-    const b = budgetOf(), bills = C.round2(sum(S.cats.filter((c) => c.kind === 'fixed'), (c) => b.amounts[c.id] || 0));
+    const b = budgetOf(modeFor(mk)), bills = C.round2(sum(S.cats.filter((c) => c.kind === 'fixed'), (c) => b.amounts[c.id] || 0));
     const usual = usualPay(mk), expect = o.income, plan = C.round2(bills + monthPlan(mk));
     const done = mk < C.monthKey(C.today()), inc = monthIncome(mk), out = monthOut(mk);
     return { usual, expect, bills, weekly: monthPlan(mk), plan, missPlan: C.round2(Math.max(0, usual - expect)), fromSavPlan: C.round2(Math.max(0, plan - expect)),
@@ -498,7 +513,7 @@
     const prev = [1, 2, 3].map((n) => { const k = C.shiftMonthKey(mk, -n); return { k, v: monthSpend(k).gas || 0 }; }).filter((x) => x.v > 0);
     const first = S.expenses.map((e) => e.date).filter(Boolean).sort()[0] || '';
     const part = (k) => C.monthKey(first) === k && first > k + '-01';
-    if (prev.length) inner += '<p class="label mt">Past months</p>' + prev.map((x) => `<div class="row item"><span>${C.monthName(x.k)}</span><b class="${lim && x.v > lim ? 'r' : ''}">${fm(x.v)}${part(x.k) ? ` <span class="small muted">from ${C.shortDate(first)}</span>` : lim ? ` <span class="small ${x.v > lim ? 'r' : 'g'}">${x.v > lim ? fm(x.v - lim) + ' over' : fm(lim - x.v) + ' saved'}</span>` : ''}</b></div>`).join('');
+    if (prev.length) inner += '<p class="label mt">Past months</p>' + prev.map((x) => { const lim = budgetOf(modeFor(x.k)).amounts.gas || 0; return `<div class="row item"><span>${C.monthName(x.k)}</span><b class="${lim && x.v > lim ? 'r' : ''}">${fm(x.v)}${part(x.k) ? ` <span class="small muted">from ${C.shortDate(first)}</span>` : lim ? ` <span class="small ${x.v > lim ? 'r' : 'g'}">${x.v > lim ? fm(x.v - lim) + ' over' : fm(lim - x.v) + ' saved'}</span>` : ''}</b></div>`; }).join('');
     if (lim) inner += '<p class="muted small mt8">Gas money you do not use goes to your savings at the end of the month.</p>';
     return card('Gas this month', inner + '<div class="mt btns"><button class="btn primary" data-act="logGas">Log a fill up</button><button class="btn" data-act="openMore" data-v="gas">Every fill up</button></div>');
   }
@@ -561,7 +576,11 @@
   // A bill is paid when it was checked off, or when it is the only bill of its type and you logged that type yourself that month
   // (a haircut that cost a bit more than usual still checks off the Haircut bill).
   const soleBill = (b) => b.cat !== 'subs' && !isFlex(b.cat) && S.bills.filter((x) => x.cat === b.cat).length === 1;
-  const billPaid = (b, mk) => S.expenses.some((e) => C.monthKey(e.date) === mk && (e.billId === b.id || (!e.billId && e.amount > 0 && e.cat === b.cat && counted(e) && soleBill(b))));
+  // The month a payment is for: the one autopay checked it off for, even if you moved its date a day into another month.
+  const billMk = (e) => e.autoMk || C.monthKey(e.date);
+  const billPaid = (b, mk) => S.expenses.some((e) => (e.billId ? e.billId === b.id && billMk(e) === mk : C.monthKey(e.date) === mk && e.amount > 0 && e.cat === b.cat && counted(e) && soleBill(b)));
+  // An autopay bill you left off for a month is not waiting to be paid, so nothing calls it late or due.
+  const billOff = (b, mk) => !!(S.autoSkip || {})[autoKey(b.id, mk)] && !billPaid(b, mk);
   const STOP = ['and', 'the', 'for', 'bill', 'fund', 'payment'];
   const billWords = (b) => String(b.name || '').toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !STOP.includes(w));
   // The recurring bill a bank charge belongs to: same amount, same month, not checked off yet, and the name matches (or it is the only bill of that type).
@@ -621,12 +640,12 @@
   const dueDate = (mk, day) => mk + '-' + pad(Math.min(day, dim(mk)));
   // A bill is only late if it came due after you added it, so a bill you add today is never already past due.
   const beforeAdded = (b, mk) => !!(b.added && b.day && dueDate(mk, b.day) < b.added);
-  const billLate = (b, mk, t) => !!(b.day && dueDate(mk, b.day) < t && !beforeAdded(b, mk) && !billPaid(b, mk));
+  const billLate = (b, mk, t) => !!(b.day && dueDate(mk, b.day) < t && !beforeAdded(b, mk) && !billPaid(b, mk) && !billOff(b, mk));
   function nextBill() {
     const t = C.today(), mk = C.monthKey(t); let best = null;
     S.bills.forEach((b) => {
       if (!b.day) return;
-      const paid = billPaid(b, mk) || beforeAdded(b, mk);
+      const paid = billPaid(b, mk) || billOff(b, mk) || beforeAdded(b, mk);
       const date = paid ? dueDate(C.shiftMonthKey(mk, 1), b.day) : dueDate(mk, b.day);
       if (!best || date < best.date) best = { b, date, overdue: !paid && date < t };
     });
@@ -645,9 +664,11 @@
   const payPool = () => sum(S.accounts.filter((a) => a.type === payType()), (a) => a.balance);
   const payName = () => (payType() === 'savings' ? 'Savings' : 'Checking');
 
+  // With Card balances off the balances are hidden, so nothing changes them.
+  const balOn = () => !!(S.autoBal && extraOn('cards'));
   // Balances follow purchases logged on or after the day automatic balances started.
   function applyBal(e) {
-    if (!S.autoBal || !extraOn('cards') || e.bal || e.noBal || !S.balSince || e.date < S.balSince) return;
+    if (!balOn() || e.bal || e.noBal || !S.balSince || e.date < S.balSince) return;
     const a = S.accounts.find((x) => x.id === e.account); if (!a) return;
     const d = a.type === 'card' ? e.amount : -e.amount;
     a.balance = C.round2((a.balance || 0) + d); e.bal = { id: a.id, d };
@@ -782,7 +803,7 @@
     noBillCats().slice(0, 2).forEach((c) =>
       add('nbq' + c.id, `Your budget has ${fm(budgetOf().amounts[c.id] || 0)} a month for <b>${esc(c.name)}</b>. Is that a bill that comes out by itself every month?`, 'nbAuto', 'Yes, autopay', { id: c.id }, '', 'No, I log it myself', 'nbSkip', { id: c.id }));
     // A card with a plan: ask for the balance on its due day, until answered.
-    S.accounts.filter((a) => a.type === 'card' && a.plan && a.dueDay).forEach((a) => {
+    if (extraOn('cards')) S.accounts.filter((a) => a.type === 'card' && a.plan && a.dueDay).forEach((a) => {
       const nd = cardNextDue(a), n = C.daysBetween(t, nd.date);
       if (n <= 14) add('cc' + a.id + nd.dm, `Your <b>${esc(a.name)}</b> payment is due ${n === 0 ? 'today' : n < 0 ? 'since ' + C.shortDate(nd.date) : n === 1 ? 'tomorrow' : 'in ' + n + ' days, ' + C.shortDate(nd.date)}. ${a.plan === 'full' ? 'What is your statement balance?' : 'What is your balance right now?'} Keep autopay on for at least the minimum, in case you miss this.`, 'cardCheck', 'Enter it', { id: a.id }, 'y');
     });
@@ -844,7 +865,7 @@
     // bank import, once you have used it
     if (S.lastImport && C.daysBetween(S.lastImport, t) >= 7) add('imp' + S.lastImport, `Last bank import was ${C.daysBetween(S.lastImport, t)} days ago. Import to catch refunds and anything you missed.`, 'openMore', 'Import', { v: 'import' });
     // month end balance check
-    if (day >= 25 && S.balCheck !== mk && S.accounts.length) add('bal' + mk, 'End of the month: check that your card and bank balances match your bank app. It takes a minute.', 'openMore', 'Check balances', { v: 'reconcile' });
+    if (extraOn('cards') && day >= 25 && S.balCheck !== mk && S.accounts.length) add('bal' + mk, 'End of the month: check that your card and bank balances match your bank app. It takes a minute.', 'openMore', 'Check balances', { v: 'reconcile' });
     return out;
   }
   function todoCard() {
@@ -930,7 +951,7 @@
         h += card('Finish setting up', `<p class="med">New setup steps were added</p><p class="muted">Pay schedule, each credit card, bill due dates, and savings goals. It takes about 3 minutes and fills in everything the app uses.</p><div class="btns"><button class="btn" data-act="dismissV2">Not now</button><button class="btn primary" data-act="quickSetup">Finish setup</button></div>`, 'note');
       } else if (S.setupV >= 2 && !S.dismissed['gap' + C.monthKey(t)]) {
         const gaps = setupGaps();
-        if (gaps.length) h += card('Still missing', gaps.map((x) => `<button class="mrow" data-act="openMore" data-v="${x[1]}"><span>${x[0]}</span><span class="chev">&rsaquo;</span></button>`).join('') + '<button class="mt btn small" data-act="dismissGaps">Hide for this month</button>');
+        if (gaps.length) h += card('Still missing', '<div class="menu">' + gaps.map((x) => `<button class="mrow" data-act="openMore" data-v="${x[1]}"><span>${x[0]}</span><span class="chev">&rsaquo;</span></button>`).join('') + '</div><button class="mt btn small" data-act="dismissGaps">Hide for this month</button>');
       }
         return h;
       },
@@ -946,7 +967,7 @@
       cardwarn: () => {
         let h = ''; if (!extraOn('cards')) return h;
       if (cardsOwed() > payPool() && cardsOwed() > 0) {
-        h += card('Card warning', `<p class="med r">Cards owe ${fm(cardsOwed())}</p><p>${payName()} has ${fm(payPool())}. You are short ${fm(cardsOwed() - payPool())} before you pay them off.</p>`, 'warn');
+        h += card('Card warning', `<p class="med r">Cards owe ${fm(cardsOwed())}</p><p>${payName()} has ${fmPot(payPool())}. You are short ${fm(cardsOwed() - payPool())} before you pay them off.</p>`, 'warn');
       }
         return h;
       },
@@ -958,7 +979,7 @@
       },
       bills: () => {
         let h = '';
-      const billsDue = S.bills, paidN = billsDue.filter((x) => billPaid(x, mk)).length, unpaid = sum(billsDue.filter((x) => !billPaid(x, mk)), (x) => x.amount);
+      const billsDue = S.bills.filter((x) => !billOff(x, mk)), paidN = billsDue.filter((x) => billPaid(x, mk)).length, unpaid = sum(billsDue.filter((x) => !billPaid(x, mk)), (x) => x.amount);
       if (billsDue.length) h += card('Bills this month', `<p class="med">${paidN} of ${billsDue.length} paid</p>${bar(paidN / billsDue.length, paidN === billsDue.length ? 'g' : 'b')}<p class="muted">${unpaid > 0 ? fm(unpaid) + ' still to pay from your monthly income.' : 'All paid. Nothing else to plan this month.'}</p><button class="mt8 btn small" data-act="openMore" data-v="bills">Recurring bills</button>`);
         return h;
       },
@@ -1020,14 +1041,15 @@
     return h;
   }
   function MonthView() {
-    const mk = ui.mk || C.monthKey(C.today()), b = budgetOf(), ms = monthSpend(mk);
+    const mk = ui.mk || C.monthKey(C.today()), b = budgetOf(modeFor(mk)), ms = monthSpend(mk);
     let h = monthNav(mk, 'mnav');
     const wk = [...new Set(daysOf(mk).map(C.weekStart))], flexSp = monthFlex(mk), pm = monthPlan(mk);
     const parts = S.cats.filter((c) => c.kind === 'flex').map((c) => ({ c, v: flexIn(mk, c.id) })).filter((x) => Math.abs(x.v) > 0.004).map((x) => esc(x.c.name) + ' ' + fm(x.v) + (x.v < 0 ? ' back' : '')).join(', ');
     const pp = pm ? flexSp / pm : (flexSp ? 2 : 0), pc = C.status(pp), fws = wk.map(fwAt), fwSame = fws.every((v) => v === fws[0]);
     const poolRow = `<div class="item"><div class="row"><span class="t">Spending money</span><span class="${pc}">${fm(flexSp)} of ${fm(pm)}</span></div>${bar(pp, pc)}<div class="muted small">${dim(mk)} days${fwSame ? ' at ' + fm(fws[0] || 0) + ' a week' : ''}. ${flexSp > pm ? fm(flexSp - pm) + ' over' : fm(pm - flexSp) + ' left'}${parts ? '. ' + parts : ''}</div></div>`;
     const rows = poolRow + S.cats.filter((c) => c.kind === 'fixed' && ((b.amounts[c.id] || 0) > 0 || (ms[c.id] || 0) > 0)).map((c) => {
-      const amt = b.amounts[c.id] || 0, sp = ms[c.id] || 0, pct = amt ? sp / amt : (sp ? 2 : 0), cls = C.status(pct);
+      const amt = b.amounts[c.id] || 0, sp = ms[c.id] || 0, pct = amt ? sp / amt : (sp ? 2 : 0), cls = S.bills.some((x) => x.cat === c.id) && sp <= amt ? 'g' : C.status(pct);
+      // A bill paid in full is done, not close to a limit, so it stays green.
       const ab = S.bills.filter((x) => x.auto && x.cat === c.id), wait = ab.filter((x) => mk >= (x.autoSince || '9999') && !autoDone(x, mk));
       const an = ab.length ? '. ' + (wait.length ? wait.map((x) => esc(x.name) + ' autopay ' + (x.day ? 'on ' + C.shortDate(dueDate(mk, x.day)) : 'on the 1st')).join(', ') : 'Autopay') : '';
       return `<div class="item"><div class="row"><span class="t">${esc(c.name)}</span><span class="${cls}">${fm(sp)} of ${fm(amt)}</span></div>${bar(pct, cls)}<div class="muted small">${sp > amt ? fm(sp - amt) + ' over' : fm(amt - sp) + ' left'}${an}</div></div>`;
@@ -1120,7 +1142,7 @@
       const net = C.round2(sum(list, (e) => e.amount)), bc = {};
       list.forEach((e) => { bc[e.cat] = (bc[e.cat] || 0) + e.amount; });
       const ks = Object.keys(bc).filter((k) => Math.abs(bc[k]) > 0.004).sort((a, c) => bc[c] - bc[a]);
-      top = `<p class="muted small">${list.length} found, ${fm(net)}${net < 0 ? ' back' : ''} total${ks.length > 1 ? ': ' + ks.slice(0, 4).map((k) => esc(catName(k)) + ' ' + fm(bc[k])).join(', ') + (ks.length > 4 ? ' and more' : '') : ''}.</p>`;
+      top = `<p class="muted small">${list.length} found, ${fm(net)}${net < 0 ? ' back' : ''} total${ks.length > 1 ? ': ' + ks.slice(0, 4).map((k) => esc(catName(k)) + ' ' + fmBack(bc[k])).join(', ') + (ks.length > 4 ? ' and more' : '') : ''}.</p>`;
     }
     return top + list.slice(0, ui.hist).map(expRow).join('') +
       (list.length > ui.hist ? '<button class="mt btn" data-act="moreHist">Show more</button>' : '');
@@ -1180,14 +1202,14 @@
         insLine = `<p class="muted">Due ${C.shortDate(ins.due)}, ${dd} days away. ${more}</p>`;
       }
     }
-    h += goalCard('ins', `<p class="big">${fm(insTot)} <span class="muted med">of ${fm(ins.target)}</span></p>${bar(ins.target ? insTot / ins.target : 0, C.status(0.5))}${insLine}<p class="muted small">Car insurance spending counts toward this.</p><button class="mt8 btn" data-act="insPaySheet">I paid the insurance bill</button>`);
+    h += goalCard('ins', `<p class="big ${insTot < 0 ? 'r' : ''}">${fmPot(insTot)} <span class="muted med">of ${fm(ins.target)}</span></p>${bar(ins.target ? insTot / ins.target : 0, C.status(0.5))}${insLine}<p class="muted small">Car insurance spending counts toward this.</p><button class="mt8 btn" data-act="insPaySheet">I paid the insurance bill</button>`);
     // trip
     const trip = S.goals.trip, tripTot = goalTotal('trip');
     const trNow = activeTrip(), trNext = tripSorted().find((x) => x.start > t);
-    h += goalCard('trip', (trip.target ? `<p class="big">${fm(tripTot)} <span class="muted med">of ${fm(trip.target)}</span></p>${bar(tripTot / trip.target, 'b')}` : `<p class="big">${fm(tripTot)}</p><p class="muted">Set a target in Edit if you want a progress bar.</p>`) +
+    h += goalCard('trip', (trip.target ? `<p class="big ${tripTot < 0 ? 'r' : ''}">${fmPot(tripTot)} <span class="muted med">of ${fm(trip.target)}</span></p>${bar(tripTot / trip.target, 'b')}` : `<p class="big ${tripTot < 0 ? 'r' : ''}">${fmPot(tripTot)}</p><p class="muted">Set a target in Edit if you want a progress bar.</p>`) +
       `<p class="muted small mt8">${trNow ? 'On a trip now: ' + esc(trNow.name) + '.' : trNext ? 'Next trip: ' + esc(trNext.name) + ', ' + C.shortDate(trNext.start) + '.' : 'Going somewhere? Trip mode gives you a daily budget.'}</p><button class="mt8 btn small" data-act="openMore" data-v="trip">Trip mode</button>`);
     // general
-    h += goalCard('gen', `<p class="big">${fm(goalTotal('gen'))}</p><p class="muted small">After one time purchases paid from savings.</p>`);
+    h += goalCard('gen', `<p class="big ${goalTotal('gen') < 0 ? 'r' : ''}">${fmPot(goalTotal('gen'))}</p><p class="muted small">After one time purchases paid from savings.</p>`);
     return h;
   }
   function goalCard(k, inner) {
@@ -1226,8 +1248,8 @@
     ['Your weekly money', 'The ring on Home is how much you have left to spend this week on everything that is not a bill: food, fun, shopping. Gas is not in it: gas is its own monthly amount. Haircuts and personal care are monthly too, unless you pick Pay for them out of my weekly money in Quick setup (Budget step). A new week starts every Sunday. Green means you are fine, yellow means slow down, red means you went over.', [['Open this week', 'weekDetail', {}]]],
     ['Log what you spend', 'Tap the blue plus button at the bottom. Type the amount, tap what it was for, and Save. That is it. More options has the date, which card you used, refunds, and buying for someone else. Forgot something last week? In Budget, tap Previous, then tap any purchase to fix it, or tap Add a purchase to that week.', [['Log something', 'add', {}]]],
     ['Payday', 'Every time you get paid, tap I got paid on Home and type the amount that landed in your account. The app shows where the paycheck should go. Logging every paycheck is what lets the app tell you if you came up short. Logged a wrong one? Budget, Month lists your paychecks, and Delete undoes it.', [['I got paid', 'paycheck', {}], ['See this month', 'bview', { v: 'month', go: 1 }]]],
-    ['Bills', 'Your monthly bills live in More, Recurring bills. Adding one there also adds it to your monthly budget. Check a bill off when you pay it. If a bank import already brought in that charge, checking it off matches it, so it only counts once. Give each one a due day to get reminders. If something in your budget has no bill yet, Recurring bills lists it under In your budget, not a bill yet: tap Make it a bill, or Not a bill for things you log yourself like gas.', [['Recurring bills', 'openMore', { v: 'bills' }]]],
-    ['Autopay bills', 'You do not have to find this setting. Home asks about each bill once: tap Yes, autopay if it comes out by itself. You can also open it in Recurring bills and tick Autopay. Subscriptions you add from More, Budget and income start on Autopay and get checked off right away if their day already passed this month. From then on the app checks it off for you every month: on its due day, or on the 1st if it has no due day. It counts as spent right away, so you never log it. If the bank charge shows up in an import, it is matched to the bill, so it only counts once. Skipped a month or cancelled it? Uncheck it for that month and the app leaves it off. Uncheck Autopay to stop it for good. If it autopays on a credit card, set Paid from to that card so the card balance is right.', [['Recurring bills', 'openMore', { v: 'bills' }]]],
+    ['Bills', 'Your monthly bills live in More, Recurring bills. Adding one there also adds it to your monthly budget, and changing or deleting it updates the budget too. Check a bill off when you pay it. If a bank import already brought in that charge, checking it off matches it, so it only counts once. Give each one a due day to get reminders. If something in your budget has no bill yet, Recurring bills lists it under In your budget, not a bill yet: tap Make it a bill, or Not a bill for things you log yourself like gas.', [['Recurring bills', 'openMore', { v: 'bills' }]]],
+    ['Autopay bills', 'You do not have to find this setting. Home asks about each bill once: tap Yes, autopay if it comes out by itself. You can also open it in Recurring bills and tick Autopay. Subscriptions you add from More, Budget and income start on Autopay and get checked off right away if their day already passed this month. From then on the app checks it off for you every month: on its due day, or on the 1st if it has no due day. It counts as spent right away, so you never log it. If the bank charge shows up in an import, it is matched to the bill, so it only counts once. Skipped a month or cancelled it? Uncheck it for that month and the app leaves it off and does not call it late. Uncheck Autopay to stop it for good. If it autopays on a credit card, set Paid from to that card so the card balance is right.', [['Recurring bills', 'openMore', { v: 'bills' }]]],
     ['How your month adds up', 'Budget, Month, Month result shows the math. What you saved = the paychecks you logged that month, minus your bills (autopay ones count by themselves), minus everything you logged (gas, haircut, weekly money, and the rest). Spending less than the budget on gas or anything else counts as saved. A paycheck counts in the month it lands in your bank, even if the work was last month. It also shows a typical month: your usual income minus your whole budget, so you can see if this month was better or worse. If a month cost more than you made, the 1st tells you to pull the difference from savings.', [['See this month', 'bview', { v: 'month', go: 1 }]]],
     ['The To do card', 'Home shows a To do card when something needs you: a paycheck to log, a bill past due, a refund you are waiting on, a backup. Tap the button to do it, or Later to hide it until tomorrow. If a payday really had no paycheck, tap No paycheck. The app keeps track so you do not have to.', []],
     ['Summer budget', 'Tap the School year or Summer tag under the date on Home to switch. In summer the app follows each paycheck until the next one instead of a weekly limit: what is left of it, spending money versus bills, where it went, and about how much you spend a week. Past paychecks shows every earlier one. You can turn this off in Budget and income if you want the weekly limit back.', [['Budget and income', 'openMore', { v: 'budgetEdit' }]]],
@@ -1239,7 +1261,7 @@
     ['Paying for someone else', 'Turn on IOUs in Settings, Extras first. When you pay for a friend, open More options and tick Bought for someone else. It does not count against you, and it shows up in IOUs. If they never pay you back, tap Forgive.', [['Open IOUs', 'tab', { t: 'ious' }]]],
     ['Savings goals', 'The Goals tab has your savings goals, like a trip fund. On a trip, set Paid from to Trip spending in More options, or turn on Trip mode, so purchases come out of the trip fund, not your weekly money.', [['Open Goals', 'tab', { t: 'goals' }]]],
     ['Your bank statement', 'You can import transactions from your bank as a CSV file, or a screenshot. The app sorts them, skips duplicates, and lists money coming in unchecked so you only tick real refunds.', [['Import', 'openMore', { v: 'import' }]]],
-    ['Change your numbers', 'Your income, weekly money, and bills are all in More, Budget and income. Plan check at the top shows if the plan works. A new weekly amount starts this week, and past weeks keep what they had.', [['Budget and income', 'openMore', { v: 'budgetEdit' }]]],
+    ['Change your numbers', 'To go through setup again, tap Run setup again at the bottom of More and pick Keep my numbers. Your income, weekly money, and bills are all in More, Budget and income. Plan check at the top shows if the plan works. A new weekly amount starts this week, and past weeks keep what they had.', [['Budget and income', 'openMore', { v: 'budgetEdit' }]]],
     ['Updates', 'The app looks for a new version by itself whenever you open it. When one is ready, it asks if you want to update. Tap Update, or Not now to wait. Your data is not touched. You can also check by hand in Settings.', [['Open Settings', 'settings', {}]]],
     ['Customize Home', 'Tap Customize this screen at the bottom of Home, or open it from More or Settings. Use the check box to show or hide a card, and Up and Down to move it. Put it back to the default order any time. It is saved in your backup.', [['Customize Home', 'openMore', { v: 'homeEdit' }]]],
     ['Gas fill ups', 'The Gas card on Home shows your last fill up and how many days ago it was. Tap Every fill up to see each one with the date you got gas, how long after the one before, and when you added the entry. Tap any of them to fix it. When you log or edit gas, the day you got gas is right at the top with Today, Yesterday, and a few days back, so a fill up you log late still counts on the right day. Wrong day on your last one? Tap Wrong day? Change it on the Gas card, or Change the date under Last fill up. Entries from before this update do not have an added time.', [['Every fill up', 'openMore', { v: 'gas' }]]],
@@ -1248,14 +1270,14 @@
     ['Search your spending', 'Budget, History has a search box. Type a name, a store, or an amount. You can also pick a category, a date range or your own dates, the smallest and biggest amount, and the order. It shows how many it found and the total. Tap Clear search to start over.', [['Search', 'openMore', { v: 'search' }]]],
     ['Spending trends', 'Spending trends in More shows each month as a bar, for all spending or one category, over 6 or 12 months. Below that, every category is marked Up, Down, or Steady, comparing your last 3 months with the 3 before. It needs a few months of logging to say much.', [['Spending trends', 'openMore', { v: 'trends' }]]],
     ['Wishlist', 'Want to buy something? Add it to the Wishlist in More with its price and how long to wait. When the wait is over, the To do card asks if you still want it. Still want it shows if it fits this week or how long it takes to save for it. Skip it adds the price to money you did not spend. I bought it logs the purchase for you.', [['Wishlist', 'openMore', { v: 'wish' }]]],
-    ['Yearly costs', 'For bills that come once a year, like registration or a yearly membership, open Yearly costs in More. Add the amount and due date, and the app tells you how much to set aside each month. Move that to savings and tap I set it aside. When you pay it, tap I paid it. It comes out of what you set aside, not your weekly money, and it moves to next year by itself.', [['Yearly costs', 'openMore', { v: 'yearly' }]]],
+    ['Yearly costs', 'For bills that come once a year, like registration or a yearly membership, open Yearly costs in More. Add the amount and due date, and the app tells you how much to set aside each month. Move that to savings and tap I set it aside. When you pay it, tap I paid it. It comes out of what you set aside, not your weekly money, and it moves to next year by itself. Logged it by mistake? Delete that payment and the old due date comes back.', [['Yearly costs', 'openMore', { v: 'yearly' }]]],
     ['Trip mode', 'Before a trip, open Trip mode in More, or from the trip fund on Goals, and set the dates and a budget. During the trip, Home shows what you can spend today, and new purchases count as trip spending from your trip fund, not your weekly money. For anything that is not part of the trip, open More options and set Paid from to My budget. After the trip, Home shows a recap.', [['Trip mode', 'openMore', { v: 'trip' }]]],
     ['Security: where your data lives', 'Everything you enter stays on this phone, inside this app. There is no account, no server, and no tracking, so nobody else can see your money, not even the person who made the app. The app never asks for bank logins, full card numbers, or account numbers. Cards only use a nickname and the last 4 digits.', [['Open Settings', 'settings', {}]]],
     ['Security: the lock and encryption', 'Your data is saved encrypted, which means it is scrambled and unreadable without the key. With a PIN, the key is made from your PIN, so the data cannot be opened without it. The app locks after 5 minutes in the background, and wrong guesses slow down. Face ID can unlock it instead of typing the PIN. If you skip the PIN, the data is still encrypted, but the key sits on the phone, so anyone holding your unlocked phone can open the app. Receipt photos are encrypted the same way.', [['Set or change the PIN', 'settings', {}]]],
     ['Security: backups and what can go wrong', 'A backup file is encrypted too. To restore it you need the PIN it was made with. A backup made with no PIN can be opened by anyone who has the file, so keep it somewhere private. If you forget your PIN, nobody can get the data back, so back up every week. Deleting the app or clearing Safari website data also erases it, and the backup is the only way back.', [['Back up now', 'exportBackup', {}]]],
     ['Security: when the app uses the internet', 'Only to get app updates and the What\'s new list. Reading a bank screenshot downloads a text reading tool the first time, but the picture itself is read on your phone and never sent anywhere. Your theme, font, and text size are saved on the phone without encryption, since they are not about your money.', []],
     ['Check my numbers', 'Settings and More have Check my numbers. It looks through everything for mistakes: a purchase taken out of two places, a paycheck or bill logged twice, an IOU paid back more than it was for, a fund below zero, or a purchase with a broken amount or date. Red means almost surely wrong. Yellow might be fine, so tap It is fine to hide it. If it finds something, the To do card on Home tells you.', [['Check my numbers', 'openMore', { v: 'check' }]]],
-    ['Balance check', 'Once a month, open Balance check in More. Type what your bank app and card apps say right now. The app shows if it matches, and if not, lists the last two weeks on that account so you can find what is missing. Save uses the bank\'s numbers from then on.', [['Balance check', 'openMore', { v: 'reconcile' }]]],
+    ['Balance check', 'This shows up when Card balances and payoff is on in Settings, Extras. Once a month, open Balance check in More. Type what your bank app and card apps say right now. The app shows if it matches, and if not, lists the last two weeks on that account so you can find what is missing. Save uses the bank\'s numbers from then on.', [['Balance check', 'openMore', { v: 'reconcile' }]]],
     ['Back up', 'Your data only lives on this phone. Back up every week and save the file somewhere safe, like iCloud Drive or Google Drive. On a new phone, set the app up, then go to Settings and tap Restore backup.', [['Back up now', 'exportBackup', {}]]],
     ['Can I afford this?', 'Type a price and it shows how it would hit this week and this month before you buy. It is in More, and at the bottom of Home.', [['Try it', 'openMore', { v: 'afford' }]]]
   ];
@@ -1317,7 +1339,7 @@
     let h = back() + `<h1 class="title">Recurring bills</h1><div class="sub">Check a bill to count it as spent. Autopay bills check themselves off.</div>` + monthNav(mk, 'bnav');
     h += card('Bills', S.bills.map((b) => {
       const paid = billPaid(b, mk), due = b.day ? dueDate(mk, b.day) : null, late = billLate(b, mk, t);
-      return `<div class="item row"><label class="f1 check"><input type="checkbox" data-act="billPaid" data-id="${b.id}" ${paid ? 'checked' : ''}><span><span class="t ${late ? 'r' : ''}">${esc(b.name)}</span>${b.auto ? '<span class="pill g">Autopay</span>' : ''}<br><span class="muted small">${fm(b.amount)}, ${due ? 'due ' + C.shortDate(due) : b.auto ? 'counted on the 1st' : 'no due day set'}${acctOk(b.account) && b.account !== chkId() ? ', on ' + esc(S.accounts.find((a) => a.id === b.account).name) : ''}${b.auto && !paid && (S.autoSkip || {})[autoKey(b.id, mk)] ? '. Left off this month' : ''}</span></span></label><button class="btn small" data-act="editBill" data-id="${b.id}">Edit</button></div>`;
+      return `<div class="item row"><label class="f1 check"><input type="checkbox" data-act="billPaid" data-id="${b.id}" ${paid ? 'checked' : ''}><span><span class="t ${late ? 'r' : ''}">${esc(b.name)}</span>${b.auto ? '<span class="pill g">Autopay</span>' : ''}<br><span class="muted small">${fm(b.amount)}, ${due ? 'due ' + C.shortDate(due) : b.auto ? 'counted on the 1st' : 'no due day set'}${acctOk(b.account) && b.account !== chkId() ? ', on ' + esc(S.accounts.find((a) => a.id === b.account).name) : ''}${b.auto && billOff(b, mk) ? '. Left off this month' : ''}</span></span></label><button class="btn small" data-act="editBill" data-id="${b.id}">Edit</button></div>`;
     }).join('') || '<p class="muted">No bills yet.</p>');
     h += `<button class="mb16 btn primary" data-act="addBill">Add a bill</button>`;
     const nbc = noBillCats();
@@ -1424,7 +1446,7 @@
     const bal = a.balance || 0, mk = C.monthKey(C.today()); let h = '';
     if (a.plan === 'full') {
       const pool = payPool();
-      h = `<p class="big">${fm(bal)}</p><p class="muted">Pay this in full by the due date so there is no interest.</p>` + (bal <= 0 ? '<p class="g">Nothing to pay.</p>' : pool < bal ? `<p class="r">${payName()} has ${fm(pool)}, so you are short ${fm(bal - pool)}.</p>` : `<p class="g">${payName()} has ${fm(pool)}, enough to cover it.</p>`) + `<div class="btns"><button class="btn" data-act="closeSheet">Later</button>${bal > 0 ? `<button class="btn primary" data-act="payCard" data-id="${a.id}" data-amt="${bal}">I paid it</button>` : ''}</div>`;
+      h = `<p class="big">${fm(bal)}</p><p class="muted">Pay this in full by the due date so there is no interest.</p>` + (bal <= 0 ? '<p class="g">Nothing to pay.</p>' : pool < bal ? `<p class="r">${payName()} has ${fmPot(pool)}, so you are short ${fm(bal - pool)}.</p>` : `<p class="g">${payName()} has ${fm(pool)}, enough to cover it.</p>`) + `<div class="btns"><button class="btn" data-act="closeSheet">Later</button>${bal > 0 ? `<button class="btn primary" data-act="payCard" data-id="${a.id}" data-amt="${bal}">I paid it</button>` : ''}</div>`;
     } else {
       const pl = cardPlanRows(mk), r = pl.rows.find((x) => x.a.id === a.id);
       if (!r) h = '<p class="g med">This card is paid off.</p><div class="btns"><button class="btn" data-act="closeSheet">Close</button></div>';
@@ -1443,7 +1465,7 @@
   function CardsView() {
     let h = back() + `<h1 class="title">Cards and balances</h1><div class="sub">Nickname and last 4 digits only</div>`;
     const owed = cardsOwed(), chk = payPool();
-    if (owed > chk && owed > 0) h += card('Warning', `<p class="med r">Cards owe ${fm(owed)}</p><p>${payName()} has ${fm(chk)}. You are short ${fm(owed - chk)} before you pay them off.</p>`, 'warn');
+    if (owed > chk && owed > 0) h += card('Warning', `<p class="med r">Cards owe ${fm(owed)}</p><p>${payName()} has ${fmPot(chk)}. You are short ${fm(owed - chk)} before you pay them off.</p>`, 'warn');
     else if (owed > 0) h += card('Payoff check', `<p class="med g">${payName()} covers your cards</p><p class="muted">${fm(chk - owed)} to spare after ${fm(owed)} in card balances.</p>`);
     h += card('Pay cards off from', `<select data-path="paySource" data-re="1"><option value="checking" ${payType() === 'checking' ? 'selected' : ''}>Checking</option><option value="savings" ${payType() === 'savings' ? 'selected' : ''}>Savings</option></select>`);
     h += card('Automatic balances', `<label class="check"><input type="checkbox" data-act="toggleAutoBal" ${S.autoBal ? 'checked' : ''}>Update balances when I log purchases</label><p class="muted small">A purchase on a card adds to what it owes. A purchase on checking or savings takes it out.${S.autoBal && S.balSince ? ' Counting purchases dated ' + C.shortDate(S.balSince) + ' or later.' : ''} Compare with your bank now and then and fix any balance below.</p>`);
@@ -1533,15 +1555,15 @@
 
     const cats = Object.keys(r.byCat).sort((a, c) => r.byCat[c] - r.byCat[a]);
     h += card('By category', cats.map((k) => {
-      const v = r.byCat[k], lim = isW ? 0 : budgetOf().amounts[k] || 0;
+      const v = r.byCat[k], lim = isW ? 0 : budgetOf(modeFor(C.monthKey(r.from))).amounts[k] || 0;
       const pc = lim ? v / lim : r.tot ? v / r.tot : 0;
-      return `<div class="rline"><div class="row"><span>${esc(catName(k))}</span><b>${fm(v)}${lim ? ` <span class="muted small">of ${fm(lim)}</span>` : ''}</b></div>${bar(pc, lim ? C.status(pc) : 'b')}</div>`;
+      return `<div class="rline"><div class="row"><span>${esc(catName(k))}</span><b>${fmBack(v)}${lim ? ` <span class="muted small">of ${fm(lim)}</span>` : ''}</b></div>${bar(pc, lim ? C.status(pc) : 'b')}</div>`;
     }).join('') || '<p class="muted">No counted spending.</p>');
 
     const mx = Math.max(...r.buckets.map((b) => b.v), 0.01);
-    h += card(isW ? 'Day by day' : 'Week by week', r.buckets.map((b) => `<div class="rline"><div class="row"><span>${esc(b.n)}</span><b>${fm(b.v)}</b></div>${bar(b.v / mx, 'b')}</div>`).join(''));
+    h += card(isW ? 'Day by day' : 'Week by week', r.buckets.map((b) => `<div class="rline"><div class="row"><span>${esc(b.n)}</span><b>${fmBack(b.v)}</b></div>${bar(b.v / mx, 'b')}</div>`).join(''));
 
-    if (r.top.length) h += card('Where it went', r.top.map((g) => `<div class="row item"><span>${esc(g.n)} <span class="muted small">${g.c}x</span></span><b>${fm(g.v)}</b></div>`).join(''));
+    if (r.top.length) h += card('Where it went', r.top.map((g) => `<div class="row item"><span>${esc(g.n)} <span class="muted small">${g.c}x</span></span><b>${fmBack(g.v)}</b></div>`).join(''));
     const accts = Object.keys(r.byAcct);
     if (accts.length > 1 || (accts.length && S.accounts.length > 1)) h += card('By account', accts.map((k) => `<div class="row item"><span>${esc(k)}</span><b>${fm(r.byAcct[k])}</b></div>`).join(''));
 
@@ -1598,7 +1620,7 @@
     return {
       per, from, to, title, all, list, tot, prevTot, billsIn, cmpTot: billsIn ? nb(list) : tot, cmpPrev: billsIn ? nb(prevList) : prevTot, byCat, byAcct, buckets, days, saved, iouIn, paid,
       future: to >= t, prevPartial: per === 'month' && prevTot > 0 && C.monthKey(pFrom) < firstFullMonth(),
-      plan: per === 'week' ? 0 : C.round2(sum(S.cats.filter((c) => c.kind === 'fixed'), (c) => budgetOf().amounts[c.id] || 0) + monthPlan(C.monthKey(from))),
+      plan: per === 'week' ? 0 : C.round2(sum(S.cats.filter((c) => c.kind === 'fixed'), (c) => budgetOf(modeFor(C.monthKey(from))).amounts[c.id] || 0) + monthPlan(C.monthKey(from))),
       refunds: C.round2(-sum(list.filter((e) => e.amount < 0), (e) => e.amount)),
       big: list.slice().sort((a, c) => c.amount - a.amount)[0],
       top: Object.values(groups).sort((a, c) => c.v - a.v).slice(0, 5),
@@ -1667,7 +1689,7 @@
     S.bills.filter((b2) => b2.day).forEach((b2) => {
       [C.monthKey(date), C.shiftMonthKey(C.monthKey(date), 1)].forEach((mk) => {
         const d = dueDate(mk, b2.day);
-        if (d >= date && d < next && !billPaid(b2, mk)) dueSoon.push({ b: b2, d });
+        if (d >= date && d < next && !billPaid(b2, mk) && !billOff(b2, mk)) dueSoon.push({ b: b2, d });
       });
     });
     return { fixed, flex, weeks, food, goals, saving, left, next, dueSoon };
@@ -1744,7 +1766,7 @@
       card('Home screen', '<p class="muted small">Pick which cards show on Home and in what order.</p><button class="btn" data-act="openMore" data-v="homeEdit">Customize Home</button>') +
       card('Font', `<div class="chips">${FONTS.map((f) => `<label class="${getFont() === f[0] ? 'on' : ''}"><button type="button" class="tbtn fb-${f[0]}" data-act="setFont" data-v="${f[0]}">${f[1]}</button></label>`).join('')}</div><p class="muted small mt8">Uses fonts already on your phone, so they can look a little different on iPhone and Android. Only changes this phone.</p>`) +
       card('Theme', `<div class="chips">${THEMES.map((t) => `<label class="${getTheme() === t[0] ? 'on' : ''}"><button type="button" class="tbtn" data-act="setTheme" data-v="${t[0]}"><span class="dot d-${t[0]}"></span>${t[1]}</button></label>`).join('')}</div>${SHUFFLE[getTheme()] ? `<p class="muted small mt8">A new look every time you open the app. Right now: ${(THEMES.find((x) => x[0] === shownTheme) || ['', 'Auto'])[1]}.</p>` : ''}`) +
-      card('Check my numbers', '<p class="muted small">Looks through your data for mistakes, like a purchase taken out twice, a paycheck logged twice, or a fund below zero, and helps you fix them.</p><div class="btns"><button class="btn" data-act="openMore" data-v="check">Check my numbers</button><button class="btn" data-act="openMore" data-v="reconcile">Balance check</button></div>') +
+      card('Check my numbers', '<p class="muted small">Looks through your data for mistakes, like a purchase taken out twice, a paycheck logged twice, or a fund below zero, and helps you fix them.</p><div class="btns"><button class="btn" data-act="openMore" data-v="check">Check my numbers</button>' + (extraOn('cards') ? '<button class="btn" data-act="openMore" data-v="reconcile">Balance check</button>' : '') + '</div>') +
       card('App updates', `<p class="muted small">The app also looks for updates by itself when you open it. This pulls the newest version from GitHub. Your data is not touched.</p><button class="btn" data-act="updateApp">Check for updates</button>`) +
       card('Text size', `<input type="range" id="uiscale" class="slider" min="70" max="130" step="5" value="${Math.round(getScale() * 100)}"><div class="row muted small"><span>Smaller</span><span id="uiscaleval">${Math.round(getScale() * 100)}%</span><span>Larger</span></div><button class="btn small mt" data-act="resetScale">Reset to 100%</button>`) +
       card('Lock', V.isAuto() ? `<p class="muted">No lock is on. Anyone holding your unlocked phone can open this app.</p><div class="btns"><button class="btn primary" data-act="setPinNow">Set a PIN</button></div>` : `<p class="muted">Locks after 5 minutes in the background.</p><div class="btns"><button class="btn" data-act="lockNow">Lock now</button><button class="btn" data-act="changePass">Change PIN</button></div><button class="btn mt" data-act="removePin">Remove PIN, no lock</button><div id="facebox"></div>`) +
@@ -1861,6 +1883,8 @@
 
   // ---------- quick setup ----------
   function setupStart() {
+    // Running it again must never wipe what someone already set up.
+    if (S.setupDone) { openSheet(`<h2>Run setup again</h2><p class="muted">Go through each step with the numbers you have now. Nothing changes unless you change it.</p><div class="col"><button class="btn primary" data-act="setupMahi">Keep my numbers</button><button class="btn danger" data-act="setupNew">Start over with a blank budget</button><button class="btn" data-act="closeSheet">Cancel</button></div>`); return; }
     openSheet(`<h2>Quick setup</h2><p class="muted">Who is this app for?</p><div class="col"><button class="btn primary" data-act="setupMahi">I am Mahi</button><button class="btn" data-act="setupNew">Someone new, start blank</button><button class="btn" data-act="setupSkip">Skip for now</button></div><p class="muted small mt">Mahi gets the budget and bills that are already filled in. Someone new gets a clean slate and fills in their own numbers. This takes about a minute.</p>`);
   }
   const acctBal = (type) => { const a = S.accounts.find((x) => x.type === type); return a ? a.balance : 0; };
@@ -1916,9 +1940,10 @@
     const b = budgetOf(), has = (k) => fd.get(k) !== null && String(fd.get(k)).trim() !== '';
     if (step === 'pay') {
       const f = fd.get('freq') || 'biweekly', per = Math.abs(C.num(fd.get('per')));
+      const same = f === payFreq() && C.cents(per) === C.cents(perCheck());
       const np = String(fd.get('np') || ''); if (/^\d{4}-\d{2}-\d{2}$/.test(np)) S.nextPay = np;
       if (S.mode === 'summer') { S.budget.summer.freq = f; if (has('per')) S.budget.summer.pay = C.round2(per); }
-      else { S.payFreq = f; if (has('per')) S.budget.school.income = C.round2(per * PER_MONTH[f]); }
+      else { S.payFreq = f; if (has('per') && !same) S.budget.school.income = C.round2(per * PER_MONTH[f]); }
     } else if (step === 'accounts') {
       const put = (type, id, name, raw) => {
         if (raw === null || String(raw).trim() === '') return;
@@ -1936,9 +1961,12 @@
       if (fd.get('src') !== null) { S.autoBal = !!fd.get('auto'); if (S.autoBal) S.balSince = C.today(); }
     } else if (step === 'budget') {
       if (fd.get('fw') === null) return;
-      const fw = C.num(fd.get('fw')); setFoodWeek('school', fw); setFoodWeek('summer', fw);
+      const fw = C.num(fd.get('fw')), oth = S.mode === 'school' ? 'summer' : 'school', ob = S.budget[oth];
+      // The other mode follows along only while it has the same number or none, so a separate summer amount is kept.
+      const follow = !ob.foodWeek || ob.foodWeek === b.foodWeek;
+      setFoodWeek(S.mode, fw); if (follow) setFoodWeek(oth, fw);
       const roll = !!fd.get('roll'); if (roll && !S.rollover) S.rollSince = C.weekStart(C.today()); S.rollover = roll;
-      S.cats.forEach((c) => { const v = fd.get('c_' + c.id); if (v === null) return; b.amounts[c.id] = Math.abs(C.num(v)); if (!mahi()) S.budget.summer.amounts[c.id] = Math.abs(C.num(v)); });
+      S.cats.forEach((c) => { const v = fd.get('c_' + c.id); if (v === null) return; const n = C.round2(Math.abs(C.num(v))), sa = S.budget.summer.amounts, f = !sa[c.id] || sa[c.id] === b.amounts[c.id]; b.amounts[c.id] = n; if (!mahi() && f) sa[c.id] = n; });
       // Haircut or personal care can come out of weekly money instead of being its own monthly amount.
       const hc = S.cats.find((c) => c.id === 'haircut');
       if (hc && fd.get('c_haircut') !== null) {
@@ -1949,7 +1977,8 @@
         else if (!S.budget.summer.amounts.haircut) S.budget.summer.amounts.haircut = b.amounts.haircut || 0;
       }
     } else if (step === 'bills') {
-      S.bills.forEach((x) => {
+      // A category budget is never lower than the bills that land in it, and follows them down when they get cheaper.
+      changeBills(() => { S.bills.forEach((x) => {
         if (fd.get('bn_' + x.id) === null) return;
         const was = x.name; x.name = String(fd.get('bn_' + x.id)).trim(); renameOwnCat(x, was); x.amount = C.round2(Math.abs(C.num(fd.get('ba_' + x.id))));
         x.day = Math.max(0, Math.min(31, Math.round(C.num(fd.get('bd_' + x.id))))) || null;
@@ -1957,9 +1986,7 @@
         setAuto(x, !!fd.get('bp_' + x.id)); x.asked = true;
         const ac = fd.get('bac_' + x.id); if (acctOk(ac)) x.account = ac;
       });
-      S.bills = S.bills.filter((x) => x.name);
-      // A category budget should never be lower than the bills that land in it.
-      coverBills();
+      S.bills = S.bills.filter((x) => x.name); });
     } else if (step === 'goals') {
       Object.keys(b.savings).forEach((k) => { if (fd.get('sv_' + k) !== null) b.savings[k] = Math.abs(C.num(fd.get('sv_' + k))); });
       ['mom', 'ins', 'trip'].forEach((k) => { if (fd.get('gt_' + k) !== null) S.goals[k].target = Math.max(0, C.num(fd.get('gt_' + k))); });
@@ -2040,7 +2067,7 @@
       const amount = C.round2(C.num(fd.get('amount'))); if (!(amount > 0)) { toast('Enter the amount'); return; }
       const r = Object.assign({ id: uid(), amount: -amount, cat: e.cat, note: 'Refund: ' + (e.note || catName(e.cat)), account: e.account, date: fd.get('date') || C.today(), takeout: false, source: 'manual' }, refundFlags(e));
       S.expenses.push(r); applyBal(r); e.refundPending = false; delete e.pendSince;
-      const who = iouRefund(e, amount);
+      const who = iouRefund(e, amount, r);
       save(); closeSheet(); render(); toast(fm(amount) + ' refund saved' + who);
     },
     incomeFix(fd) {
@@ -2086,7 +2113,7 @@
       if (src === 'fund' && cat !== 'insurance') { toast('The insurance fund is only for the Car insurance type'); return; }
       const rec = { amount: refund ? -amount : amount, refundPending: pend, pendSince: pend ? (old && old.refundPending && old.pendSince) || C.today() : undefined, fromFund: src === 'fund', cat, note: (fd.get('note') || '').trim(), account: fd.get('account'), date: fd.get('date') || C.today(), paidFromSavings: src === 'sav', fromTrip: src === 'trip', fromYearly: src === 'yearly' ? old.fromYearly : '', household: src === 'hh', forOther: forOther ? person : '', takeout: !refund && cat === 'food' && src !== 'hh' };
       let exp = old, msg = refund ? 'Refund saved' : 'Saved';
-      if (exp) { revertBal(exp); if (exp.billCatWas && cat !== exp.cat) delete exp.billCatWas; Object.assign(exp, rec); } else { exp = Object.assign({ id: uid(), source: 'manual', addedAt: new Date().toISOString() }, rec); S.expenses.push(exp); }
+      if (exp) { revertBal(exp); if (exp.yr && src !== 'yearly') { const y = S.yearly.find((x) => x.id === exp.fromYearly); if (y && exp.yr.cover) { const n = y.saved.length; y.saved = y.saved.filter((x) => x.id !== exp.yr.cover); y.from = Math.max(0, (y.from || 0) - (n - y.saved.length)); } delete exp.yr; } if (exp.billCatWas && cat !== exp.cat) delete exp.billCatWas; Object.assign(exp, rec); } else { exp = Object.assign({ id: uid(), source: 'manual', addedAt: new Date().toISOString() }, rec); S.expenses.push(exp); }
       applyBal(exp);
       if (ui.rcpt) { const id2 = exp.id, data = ui.rcpt; exp.receipt = true; V.putFile(id2, data).catch(() => toast('Could not save the photo')); }
       else if (ui.rcptDel && exp.receipt) { exp.receipt = false; V.delFile(exp.id); }
@@ -2150,10 +2177,9 @@
       const id = fd.get('id'), b = id ? S.bills.find((x) => x.id === id) : null; if (id && !b) { closeSheet(); return; }
       let cat = fd.get('cat') || '__new'; if (cat === '__new') cat = newFixedCat(name);
       let nb = b;
-      if (b) { const was = b.name; Object.assign(b, { name, amount, day, cat }); renameOwnCat(b, was); } else { nb = Object.assign({ id: uid(), name, amount, day, cat, added: C.today() }, cat === 'subs' ? { reviewed: C.today() } : {}); S.bills.push(nb); }
+      const up = changeBills(() => { if (b) { const was = b.name; Object.assign(b, { name, amount, day, cat }); renameOwnCat(b, was); } else { nb = Object.assign({ id: uid(), name, amount, day, cat, added: C.today() }, cat === 'subs' ? { reviewed: C.today() } : {}); S.bills.push(nb); } });
       setAuto(nb, !!fd.get('auto')); nb.asked = true;
       const ac = fd.get('account'); if (acctOk(ac)) nb.account = ac;
-      const up = coverBills();
       save(); closeSheet(); render(); if (up) toast('Saved. Your monthly budget now includes it.');
     },
     acct(fd) {
@@ -2302,7 +2328,7 @@
       const lo = LO(), amt = leftToMove(d.mk); if (!(amt > 0)) return;
       lo.moved[d.mk] = amt;
       S.goals.gen.contribs.push({ id: uid(), date: C.today(), amount: amt, note: 'Left over from ' + C.monthName(d.mk) });
-      if (S.autoBal) {
+      if (balOn()) {
         const chk = S.accounts.find((a) => a.type === 'checking'), sav = S.accounts.find((a) => a.type === 'savings');
         if (chk && sav) { chk.balance = C.round2((chk.balance || 0) - amt); sav.balance = C.round2((sav.balance || 0) + amt); }
       }
@@ -2333,6 +2359,8 @@
       autoForget(e);
       S.expenses = S.expenses.filter((x) => x !== e);
       S.ious = S.ious.filter((i) => !(i.expenseId === e.id && !i.payments.length));
+      if (e.iouCut) { const i = S.ious.find((x) => x.id === e.iouCut.id); if (i) { i.amount = C.round2(i.amount + e.iouCut.v); i.refunded = C.round2(Math.max(0, (i.refunded || 0) - e.iouCut.v)); if (!i.forgiven) i.settled = remaining(i) <= 0.004; } }
+      yrUndo(e);
       if (e.iouForgive) { const i = S.ious.find((x) => x.id === e.iouForgive); if (i) { i.settled = false; delete i.forgiven; } }
       (S.wish || []).forEach((w) => { if (w.expId === e.id && w.status === 'bought') { w.status = 'want'; delete w.expId; } });
       save(); closeSheet(); render(); toast(e.iouForgive ? 'Deleted. The IOU is open again.' : 'Deleted');
@@ -2391,6 +2419,7 @@
     },
     setupMahi() { setupForm(); },
     setupNew() {
+      if (S.setupDone && !confirm('Start over with a blank budget? Your income, bills, and budget amounts are cleared. What you logged stays.')) return;
       S = blankKeep(S);
       save(); setupForm();
     },
@@ -2406,7 +2435,7 @@
       S.accounts = S.accounts.filter((a) => a.id !== d.id); if (S.lastAccount === d.id) S.lastAccount = (S.accounts[0] || {}).id; save(); wizShow('accounts');
     },
     wizAddBill() { wizForm(); S.bills.push({ id: uid(), name: 'New bill', amount: 0, day: null, cat: 'subs', added: C.today(), reviewed: C.today(), auto: true, autoSince: C.monthKey(C.today()) }); save(); wizShow('bills'); },
-    wizRmBill(d) { wizForm(); S.bills = S.bills.filter((b) => b.id !== d.id); save(); wizShow('bills'); },
+    wizRmBill(d) { wizForm(); changeBills(() => { S.bills = S.bills.filter((b) => b.id !== d.id); }); save(); wizShow('bills'); },
     subKeep(d) { const b = S.bills.find((x) => x.id === d.id); if (b) { b.reviewed = C.today(); save(); render(); toast('Checked. It will ask again in 3 months.'); } },
     subCancel(d) { const b = S.bills.find((x) => x.id === d.id); if (b && confirm('Remove ' + b.name + ' from your bills? Past payments stay in your history.')) { S.bills = S.bills.filter((x) => x !== b); save(); render(); toast('Removed. That saves ' + fm(b.amount * 12) + ' a year.'); } },
     icsOpen() {
@@ -2438,7 +2467,7 @@
     },
     fixKeep() { actions.paycheck(ui.fixPay); },
     paycheck(pre) {
-      const t = pre && pre.date ? pre.date : C.today(), amt = pre && pre.amt ? pre.amt : perCheck(), hasChk = S.accounts.some((a) => a.type === 'checking');
+      const t = pre && pre.date ? pre.date : C.today(), amt = pre && pre.amt ? pre.amt : perCheck(), hasChk = extraOn('cards') && S.accounts.some((a) => a.type === 'checking');
       openSheet(`<h2>I got paid</h2><p class="muted">See where this paycheck should go before you spend any of it.</p><form data-form="paycheck" data-live="pay"><label class="f">Take home amount</label><input class="amount" type="text" inputmode="decimal" name="amount" value="${amt ? amt.toFixed(2) : ''}" placeholder="0.00" autocomplete="off"><label class="f">Payday</label><input type="date" name="date" value="${t}"><div id="payout">${payPlanHTML(amt, t)}</div><label class="mt check"><input type="checkbox" name="toGoals" checked>Log the savings part to my goals</label>${hasChk ? `<label class="check"><input type="checkbox" name="toChk" ${S.autoBal ? 'checked' : ''}>Add it to my checking balance</label>` : ''}<div class="btns"><button class="btn" type="button" data-act="closeSheet">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>`);
       applyWidths();
     },
@@ -2460,13 +2489,13 @@
     offMoved(d) {
       const o = offOf(d.mk), amt = C.round2(+d.amt); if (!o || !(amt > 0)) return;
       o.moved = C.round2((o.moved || 0) + amt);
-      if (S.autoBal) { const chk = S.accounts.find((a) => a.type === 'checking'), sav = S.accounts.find((a) => a.type === 'savings'); if (chk && sav) { chk.balance = C.round2((chk.balance || 0) + amt); sav.balance = C.round2((sav.balance || 0) - amt); } }
+      if (balOn()) { const chk = S.accounts.find((a) => a.type === 'checking'), sav = S.accounts.find((a) => a.type === 'savings'); if (chk && sav) { chk.balance = C.round2((chk.balance || 0) + amt); sav.balance = C.round2((sav.balance || 0) - amt); } }
       save(); render(); toast(fm(amt) + ' moved from savings');
     },
     pullSav(d) {
       const amt = C.round2(+d.amt); if (!(amt > 0)) return;
       S.pulled = S.pulled || {}; S.pulled[d.mk] = C.round2((S.pulled[d.mk] || 0) + amt);
-      if (S.autoBal) { const chk = S.accounts.find((a) => a.type === 'checking'), sav = S.accounts.find((a) => a.type === 'savings'); if (chk && sav) { chk.balance = C.round2((chk.balance || 0) + amt); sav.balance = C.round2((sav.balance || 0) - amt); } }
+      if (balOn()) { const chk = S.accounts.find((a) => a.type === 'checking'), sav = S.accounts.find((a) => a.type === 'savings'); if (chk && sav) { chk.balance = C.round2((chk.balance || 0) + amt); sav.balance = C.round2((sav.balance || 0) - amt); } }
       save(); render(); toast(fm(amt) + ' pulled from savings for ' + C.monthName(d.mk));
     },
     delPay(d) {
@@ -2498,7 +2527,7 @@
     },
     insPaySheet() {
       const g = S.goals.ins, tot = goalTotal('ins'), amt = g.target || tot;
-      openSheet(`<h2>Pay the insurance bill</h2><p class="muted">This comes out of the insurance fund, not your budget, so it is not counted as spending twice. The fund has ${fm(tot)}.</p><form data-form="insPay"><label class="f">Amount paid</label><input class="amount" type="text" inputmode="decimal" name="amount" autocomplete="off" value="${amt > 0 ? amt.toFixed(2) : ''}" required><label class="f">Paid with</label><select name="account">${S.accounts.map((a) => `<option value="${a.id}" ${a.id === S.lastAccount ? 'selected' : ''}>${esc(a.name)}${a.last4 ? ' ' + esc(a.last4) : ''}</option>`).join('')}<option value="cash">Cash or other</option></select><label class="f">Date</label><input type="date" name="date" value="${C.today()}">${g.due ? `<label class="mt check"><input type="checkbox" name="next" checked>Move the due date to ${C.shortDate(C.addMonths(g.due, 6))}</label>` : ''}<div class="btns"><button class="btn" type="button" data-act="closeSheet">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>`);
+      openSheet(`<h2>Pay the insurance bill</h2><p class="muted">This comes out of the insurance fund, not your budget, so it is not counted as spending twice. The fund has ${fmPot(tot)}.</p><form data-form="insPay"><label class="f">Amount paid</label><input class="amount" type="text" inputmode="decimal" name="amount" autocomplete="off" value="${amt > 0 ? amt.toFixed(2) : ''}" required><label class="f">Paid with</label><select name="account">${S.accounts.map((a) => `<option value="${a.id}" ${a.id === S.lastAccount ? 'selected' : ''}>${esc(a.name)}${a.last4 ? ' ' + esc(a.last4) : ''}</option>`).join('')}<option value="cash">Cash or other</option></select><label class="f">Date</label><input type="date" name="date" value="${C.today()}">${g.due ? `<label class="mt check"><input type="checkbox" name="next" checked>Move the due date to ${C.shortDate(C.addMonths(g.due, 6))}</label>` : ''}<div class="btns"><button class="btn" type="button" data-act="closeSheet">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>`);
     },
     forgiveSheet(d) {
       const i = S.ious.find((x) => x.id === d.id); if (!i) return; const r = remaining(i);
@@ -2569,20 +2598,24 @@
     billPaid(d) {
       const mk = ui.bmk || C.monthKey(C.today()), b = S.bills.find((x) => x.id === d.id); if (!b) return;
       let msg = '';
-      if (billPaid(b, mk)) {
+      const byHand = () => { const e = S.expenses.find((x) => !x.billId && x.amount > 0 && x.cat === b.cat && counted(x) && C.monthKey(x.date) === mk); return e ? 'Checked off because you logged ' + fm(e.amount) + ' on ' + C.shortDate(e.date) + '. Change that purchase to undo it.' : ''; };
+      if (billPaid(b, mk) && !S.expenses.some((e) => e.billId === b.id && billMk(e) === mk)) msg = byHand();
+      else if (billPaid(b, mk)) {
         // Taking an autopay bill back out is remembered, so the app does not check it off again this month.
         if (b.auto) { S.autoSkip = S.autoSkip || {}; S.autoSkip[autoKey(b.id, mk)] = true; msg = 'Unchecked. Autopay will leave it off for ' + C.monthName(mk) + '.'; }
         S.expenses = S.expenses.filter((e) => {
-          const hit = e.billId === b.id && C.monthKey(e.date) === mk; if (!hit) return true;
+          const hit = e.billId === b.id && billMk(e) === mk; if (!hit) return true;
           // A bank charge that was matched to this bill stays. It just stops being the bill.
           if (e.source !== 'bill') { delete e.billId; delete e.autoMk; if (e.billCatWas) { e.cat = e.billCatWas; delete e.billCatWas; e.takeout = e.cat === 'food' && !e.household; } return true; }
           revertBal(e); return false;
         });
+        // The bank charge it was matched to is still this type, so it still pays the bill.
+        if (billPaid(b, mk)) { if (S.autoSkip) delete S.autoSkip[autoKey(b.id, mk)]; msg = byHand(); }
       } else {
         if (S.autoSkip) delete S.autoSkip[autoKey(b.id, mk)];
         const m = chargeFor(b, mk);
         if (m) { m.billId = b.id; if (m.cat !== b.cat) { m.billCatWas = m.cat; m.cat = b.cat; } m.takeout = false; msg = 'Matched to the ' + fm(m.amount) + ' charge on ' + C.shortDate(m.date) + ', so it only counts once'; }
-        else { const e = { id: uid(), amount: b.amount, cat: b.cat, note: b.name, account: billAcct(b, S.lastAccount), date: mk === C.monthKey(C.today()) ? C.today() : mk + '-01', paidFromSavings: false, forOther: '', takeout: false, billId: b.id, source: 'bill' }; S.expenses.push(e); applyBal(e); }
+        else { const e = { id: uid(), amount: b.amount, cat: b.cat, note: b.name, account: billAcct(b, S.lastAccount), date: mk === C.monthKey(C.today()) ? C.today() : b.day ? dueDate(mk, b.day) : mk + '-01', paidFromSavings: false, forOther: '', takeout: false, billId: b.id, source: 'bill' }; S.expenses.push(e); applyBal(e); }
       }
       save(); render(); if (msg) toast(msg);
     },
@@ -2592,7 +2625,7 @@
       const b = S.bills.find((x) => x.id === d.id); if (!b) return;
       b.asked = true;
       if (d.v !== 'yes') { save(); render(); toast(b.day ? 'Okay. When it is due, Home asks if you paid it.' : 'Okay. Check it off in Recurring bills when you pay it. Add a due day there and Home will remind you.'); return; }
-      const cards = S.accounts.filter((a) => a.type === 'card');
+      const cards = extraOn('cards') ? S.accounts.filter((a) => a.type === 'card') : [];
       if (!cards.length) { setAuto(b, true); save(); render(); toast(b.name + ' now checks itself off every month.'); return; }
       save();
       openSheet(`<h2>Where does ${esc(b.name)} come out of?</h2><p class="muted">So the right balance goes down, or the right card goes up.</p><div class="btns col">${S.accounts.map((a) => `<button class="btn ${a.type === 'checking' ? 'primary' : ''}" data-act="billAskAcct" data-id="${b.id}" data-a="${a.id}">${esc(a.name)}${a.last4 ? ' ' + esc(a.last4) : ''}${a.type === 'card' ? ' (card)' : ''}</button>`).join('')}</div>`);
@@ -2620,14 +2653,17 @@
     nbSkip(d) { S.dismissed['nb' + d.id] = true; save(); render(); toast('Okay. You log that one yourself.'); },
     editBill(d) { billSheet(d.id); },
     addSub() { billSheet(null, { name: '', amount: '', cat: 'subs', auto: true }); },
-    delBill(d) { S.bills = S.bills.filter((b) => b.id !== d.id); save(); closeSheet(); render(); },
+    delBill(d) {
+      const b = S.bills.find((x) => x.id === d.id); if (!b || !confirm('Delete ' + b.name + '? Past payments stay in your history.')) return;
+      changeBills(() => { S.bills = S.bills.filter((x) => x !== b); }); save(); closeSheet(); render(); toast('Deleted');
+    },
     // household
     addHh() { S.household.items.push({ id: uid(), name: 'New bill', amount: 0 }); save(); render(); },
     delHh(d) { if (!confirm('Remove this bill?')) return; S.household.items.splice(+d.i, 1); save(); render(); },
     // accounts
     addAcct() { acctSheet(); },
     editAcct(d) { acctSheet(d.id); },
-    delAcct(d) { S.accounts = S.accounts.filter((a) => a.id !== d.id); save(); closeSheet(); render(); },
+    delAcct(d) { const a = S.accounts.find((x) => x.id === d.id); if (!a || !confirm('Delete ' + a.name + '? Purchases logged on it stay.')) return; S.accounts = S.accounts.filter((x) => x !== a); if (S.lastAccount === a.id) S.lastAccount = (S.accounts[0] || {}).id; save(); closeSheet(); render(); },
     delRule(d) { if (!confirm('Delete this rule?')) return; S.rules.splice(+d.i, 1); save(); render(); },
     // import
     pickCsv() { $('#csvfile').click(); },
@@ -2642,7 +2678,7 @@
         const e = { id: uid(), amount: x.refund ? -C.round2(x.amount) : C.round2(x.amount), cat, note: x.desc, account: acct, date: x.date, paidFromSavings: false, household: hh, fromFund: fund, forOther: '', takeout: !x.refund && cat === 'food', source: im.kind, addedAt: new Date().toISOString() };
         // A refund that matches a return you are waiting on goes back where that purchase came from.
         const w = x.refund ? S.expenses.find((p) => p.refundPending && C.cents(p.amount) === C.cents(-e.amount)) : null;
-        if (w) { Object.assign(e, refundFlags(w), { cat: w.cat, takeout: false }); w.refundPending = false; delete w.pendSince; iouRefund(w, -e.amount); }
+        if (w) { Object.assign(e, refundFlags(w), { cat: w.cat, takeout: false }); w.refundPending = false; delete w.pendSince; iouRefund(w, -e.amount, e); }
         else if (!x.refund && !hh && !fund) { const bl = billFor(e); if (bl) { e.billId = bl.id; if (e.cat !== bl.cat) { e.billCatWas = e.cat; e.cat = bl.cat; } e.takeout = false; linked++; } else if (activeTrip(e.date)) e.fromTrip = true; }
         S.expenses.push(e); applyBal(e);
         n++;
@@ -2774,7 +2810,7 @@
     if (el.id === 'csvfile' && el.files[0]) { try { await handleCsv(el.files[0]); } catch (e) { toast('Could not read that file'); } el.value = ''; }
     if (el.id === 'imgfile' && el.files[0]) { const f = el.files[0]; el.value = ''; await handleImg(f); }
     if (el.id === 'bkfile' && el.files[0]) {
-      try { ui.pendingBackup = await el.files[0].text(); JSON.parse(ui.pendingBackup); } catch (e) { toast('That is not a backup file'); return; }
+      try { ui.pendingBackup = await el.files[0].text(); JSON.parse(ui.pendingBackup); } catch (e) { el.value = ''; toast('That is not a backup file'); return; }
       el.value = '';
       openSheet(`<h2>Restore backup</h2><p class="muted">This replaces everything on this device with the backup. Enter the PIN the backup was made with. Leave it empty if the backup was made with no PIN.</p><form data-form="restore"><input type="password" name="p" autocomplete="current-password" placeholder="PIN, or empty"><div class="btns"><button class="btn" type="button" data-act="closeSheet">Cancel</button><button class="btn primary" type="submit">Restore</button></div></form>`);
     }
@@ -2957,7 +2993,10 @@
     if (!$('#sheet').innerHTML && S.setupDone && S.tourDone) oilAlertPop();
   }
   async function lock() {
-    await flush(); V.lock(); S = null; closeSheet(); showLock();
+    await flush();
+    // Locking drops what is in memory, so never lock while something could not be saved.
+    if (dirty) { toast('Could not save, so the app stayed open. Back up now.'); return; }
+    V.lock(); S = null; closeSheet(); showLock();
   }
   document.addEventListener('visibilitychange', async () => {
     document.body.classList.toggle('hidden', document.hidden);
@@ -3021,6 +3060,7 @@
     const done = (msg) => { updating = false; if (btn) { btn.disabled = false; btn.textContent = 'Check for updates'; } if (msg) toast(msg); };
     try {
       await flush();
+      if (dirty) return done('Could not save first, so the update waited. Try again.');
       if (!('serviceWorker' in navigator)) return done('Updates need Safari on iPhone');
       let reg = await navigator.serviceWorker.getRegistration();
       if (!reg) reg = await navigator.serviceWorker.register('sw.js');
@@ -3423,7 +3463,7 @@
   function paceOf(mk, cat) {
     const day = +C.today().slice(8); if (day < 5) return null;
     const l = S.expenses.filter((e) => counted(e) && (!cat || e.cat === cat) && C.monthKey(e.date) === mk), daily = (e) => isFlex(e.cat) || e.cat === 'gas';
-    const open = sum(S.bills.filter((b) => b.amount > 0 && (!cat || b.cat === cat) && !(b.added && C.monthKey(b.added) > mk) && !billPaid(b, mk)), (b) => b.amount);
+    const open = sum(S.bills.filter((b) => b.amount > 0 && (!cat || b.cat === cat) && !(b.added && C.monthKey(b.added) > mk) && !billPaid(b, mk) && !billOff(b, mk)), (b) => b.amount);
     return C.round2(sum(l.filter(daily), (e) => e.amount) / day * dim(mk) + sum(l.filter((e) => !daily(e)), (e) => e.amount) + open);
   }
   function firstMonth() { const d = S.expenses.map((e) => e.date).filter(Boolean).sort()[0]; return d ? C.monthKey(d) : C.monthKey(C.today()); }
@@ -3549,7 +3589,7 @@
     const p = $('input[name=price]'); if (p) { p.value = w.price.toFixed(2); p.dispatchEvent(new Event('input', { bubbles: true })); }
   };
   function wishTodo(add) {
-    S.wish.filter(wishReady).forEach((w) => add('wish' + w.id, `Still want ${esc(w.name)} for ${fm(w.price)}? You added it to your wishlist ${C.daysBetween(w.added, C.today())} days ago.`, 'openMore', 'Decide', { v: 'wish' }));
+    S.wish.filter(wishReady).forEach((w) => add('wish' + w.id, `Still want ${esc(w.name)} for ${fm(w.price)}? You added it to your wishlist ${agoText(w.added)}.`, 'openMore', 'Decide', { v: 'wish' }));
   }
 
   // ---------- yearly costs: set a little aside each month ----------
@@ -3557,8 +3597,9 @@
   const yrBal = (y) => C.round2(sum(y.saved, (s) => s.amount) - sum(S.expenses.filter((e) => e.fromYearly === y.id), (e) => e.amount));
   // Months to save in: this month up to the month before it is due. Due this month or next means 1.
   const yrMonths = (y) => Math.max(1, (+y.due.slice(0, 4) - +C.today().slice(0, 4)) * 12 + (+y.due.slice(5, 7) - +C.today().slice(5, 7)));
+  // y.from is how many set asides belong to payments already made, so they never count toward the next one.
   function yrPlan(y) {
-    const mk = C.monthKey(C.today()), inMonth = C.round2(sum(y.saved.filter((s) => C.monthKey(s.date) === mk), (s) => s.amount));
+    const mk = C.monthKey(C.today()), inMonth = C.round2(sum(y.saved.slice(y.from || 0).filter((s) => C.monthKey(s.date) === mk), (s) => s.amount));
     const before = C.round2(yrBal(y) - inMonth), need = Math.max(0, C.round2(y.amount - before));
     const per = Math.ceil(Math.round(need * 100) / yrMonths(y) - 1e-9) / 100;
     return { per, inMonth, left: Math.max(0, C.round2(per - inMonth)), bal: yrBal(y) };
@@ -3627,11 +3668,20 @@
     const e = { id: uid(), amount, cat: fd.get('cat') || 'other', note: y.name, account: fd.get('account'), date, paidFromSavings: false, fromTrip: false, household: false, fromFund: false, forOther: '', takeout: false, source: 'manual', addedAt: new Date().toISOString(), fromYearly: y.id };
     S.expenses.push(e); applyBal(e); S.lastAccount = e.account;
     const short = C.round2(-yrBal(y));
-    if (short > 0.004) y.saved.push({ id: uid(), date, amount: short, note: 'Covered from savings' });
+    // The payment remembers how things were, so deleting it puts them back.
+    const undo = { due: y.due, amount: y.amount, from: y.from || 0, cover: '' };
+    if (short > 0.004) { undo.cover = uid(); y.saved.push({ id: undo.cover, date, amount: short, note: 'Covered from savings' }); }
     if (y.repeat) { if (!fd.get('same')) y.amount = amount; let n = C.addMonths(y.due, 12); while (n <= date) n = C.addMonths(n, 12); y.due = n; }
     else y.done = true;
+    y.from = y.saved.length; undo.next = y.due; e.yr = undo;
     save(); closeSheet(); render(); toast((short > 0.004 ? fm(short) + ' more than you set aside came from savings. ' : '') + (y.repeat ? 'Paid. Next one is due ' + C.shortDate(y.due) + '.' : 'Paid'));
   };
+  // Undoes a yearly payment that was deleted. The due date only goes back if you have not changed it since.
+  function yrUndo(e) {
+    const y = e.yr && S.yearly.find((x) => x.id === e.fromYearly); if (!y) return;
+    y.saved = y.saved.filter((x) => x.id !== e.yr.cover);
+    if (y.due === e.yr.next) { y.due = e.yr.due; y.amount = e.yr.amount; y.done = false; y.from = e.yr.from; }
+  }
   function yearlyTodo(add) {
     const t = C.today(), mk = C.monthKey(t), list = yrActive();
     const left = C.round2(sum(list, (y) => yrPlan(y).left));
@@ -3662,7 +3712,7 @@
     const next = tripSorted().find((x) => x.start > t && C.daysBetween(t, x.start) <= 30);
     if (next) {
       const dd = C.daysBetween(t, next.start), fund = goalTotal('trip');
-      return card(esc(next.name), `<p class="med">Starts in ${dd} day${dd === 1 ? '' : 's'}, ${C.shortDate(next.start)}</p><p class="muted">Trip budget ${fm(next.budget)}. Your ${esc(S.goals.trip.name || 'trip fund')} has ${fm(fund)}${fund < next.budget ? ', ' + fm(next.budget - fund) + ' short' : ''}.</p><button class="mt8 btn small" data-act="openMore" data-v="trip">Trip details</button>`);
+      return card(esc(next.name), `<p class="med">Starts in ${dd} day${dd === 1 ? '' : 's'}, ${C.shortDate(next.start)}</p><p class="muted">Trip budget ${fm(next.budget)}. Your ${esc(S.goals.trip.name || 'trip fund')} has ${fmPot(fund)}${fund < next.budget ? ', ' + fm(next.budget - fund) + ' short' : ''}.</p><button class="mt8 btn small" data-act="openMore" data-v="trip">Trip details</button>`);
     }
     const done = tripSorted().reverse().find((x) => x.end < t && C.daysBetween(x.end, t) <= 7 && !x.seen);
     if (done) {
@@ -3696,7 +3746,7 @@
   }
   function tripSheet(id) {
     const tr = id ? S.trips.find((x) => x.id === id) : null, fund = goalTotal('trip');
-    openSheet(`<h2>${tr ? 'Edit trip' : 'Plan a trip'}</h2><form data-form="trip"><input type="hidden" name="id" value="${tr ? tr.id : ''}"><label class="f">Trip name</label><input type="text" name="name" autocomplete="off" maxlength="40" value="${esc(tr ? tr.name : '')}" placeholder="Like Florida" required><div class="pair"><div><label class="f">First day</label><input type="date" name="start" value="${tr ? tr.start : ''}" required></div><div><label class="f">Last day</label><input type="date" name="end" value="${tr ? tr.end : ''}" required></div></div><label class="f">Budget for the whole trip</label><input type="text" inputmode="decimal" name="budget" autocomplete="off" value="${tr ? tr.budget.toFixed(2) : fund > 0 ? fund.toFixed(2) : ''}" placeholder="0.00" required><p class="muted small mt8">Your ${esc(S.goals.trip.name || 'trip fund')} has ${fm(fund)}. Trip spending comes out of it, not your weekly money.</p><div class="btns"><button class="btn" type="button" data-act="closeSheet">Cancel</button><button class="btn primary" type="submit">Save</button></div>${tr ? `<button class="mt btn danger" type="button" data-act="tripDel" data-id="${tr.id}">Delete trip</button>` : ''}</form>`);
+    openSheet(`<h2>${tr ? 'Edit trip' : 'Plan a trip'}</h2><form data-form="trip"><input type="hidden" name="id" value="${tr ? tr.id : ''}"><label class="f">Trip name</label><input type="text" name="name" autocomplete="off" maxlength="40" value="${esc(tr ? tr.name : '')}" placeholder="Like Florida" required><div class="pair"><div><label class="f">First day</label><input type="date" name="start" value="${tr ? tr.start : ''}" required></div><div><label class="f">Last day</label><input type="date" name="end" value="${tr ? tr.end : ''}" required></div></div><label class="f">Budget for the whole trip</label><input type="text" inputmode="decimal" name="budget" autocomplete="off" value="${tr ? tr.budget.toFixed(2) : fund > 0 ? fund.toFixed(2) : ''}" placeholder="0.00" required><p class="muted small mt8">Your ${esc(S.goals.trip.name || 'trip fund')} has ${fmPot(fund)}. Trip spending comes out of it, not your weekly money.</p><div class="btns"><button class="btn" type="button" data-act="closeSheet">Cancel</button><button class="btn primary" type="submit">Save</button></div>${tr ? `<button class="mt btn danger" type="button" data-act="tripDel" data-id="${tr.id}">Delete trip</button>` : ''}</form>`);
   }
   forms.trip = (fd) => {
     const name = (fd.get('name') || '').trim(), start = fd.get('start') || '', end = fd.get('end') || '', budget = C.round2(C.num(fd.get('budget')));
@@ -3773,7 +3823,7 @@
     Object.values(seen).filter((l) => l.length > 1).forEach((l) => add('dup' + l.map((e) => e.id).sort().join(''), 'y', `${l.length} purchases look the same: ${label(l[0])}. If you only bought it once, delete the extra.`, 'Show them', 'chkFind', { q: l[0].note || catName(l[0].cat), c: l[0].cat, f: l[0].date, t: l[0].date }));
     // a bill checked off more than once in a month
     const bp = {};
-    S.expenses.filter((e) => e.billId && e.amount > 0 && DATE_RE.test(e.date || '')).forEach((e) => { const k = e.billId + '|' + C.monthKey(e.date); (bp[k] = bp[k] || []).push(e); });
+    S.expenses.filter((e) => e.billId && e.amount > 0 && DATE_RE.test(e.date || '')).forEach((e) => { const k = e.billId + '|' + billMk(e); (bp[k] = bp[k] || []).push(e); });
     Object.keys(bp).filter((k) => bp[k].length > 1).forEach((k) => { const b = S.bills.find((x) => x.id === k.split('|')[0]), nm = b ? b.name : bp[k][0].note || 'A bill'; add('bill' + k, 'y', `${esc(nm)} was paid ${bp[k].length} times in ${C.monthName(k.split('|')[1])}. If you only paid once, delete the extra.`, 'Show them', 'chkFind', { q: '', c: bp[k][0].cat, f: k.split('|')[1] + '-01', t: k.split('|')[1] + '-' + pad(dim(k.split('|')[1])) }); });
     // a bill paid from an account that was deleted
     S.bills.forEach((b) => { if (b.account && !acctOk(b.account)) add('bacc' + b.id, 'y', `${esc(b.name)} is set to be paid from an account that was deleted, so it uses ${b.auto ? 'checking' : 'your last account'} instead.`, 'Fix it', 'editBill', { id: b.id }); });
@@ -3801,7 +3851,7 @@
     if (!list.length) h += card('All good', `<p class="med g">Everything checks out.</p><p class="muted">Checked ${S.expenses.length} purchase${S.expenses.length === 1 ? '' : 's'}, ${(S.paychecks || []).length} paycheck${(S.paychecks || []).length === 1 ? '' : 's'}, ${S.ious.length} IOU${S.ious.length === 1 ? '' : 's'}, your goals, funds, and balances. Nothing is taken out twice, nothing is below zero, and no amounts are broken.</p>`);
     else h += card('Found', `<p class="med ${r ? 'r' : 'y'}">${r ? r + ' problem' + (r === 1 ? '' : 's') : ''}${r && y ? ', ' : ''}${y ? y + ' worth a look' : ''}</p><p class="muted small">Red ones are almost surely wrong. Yellow ones might be fine. If one is fine, tap It is fine and it stops showing.</p>`) +
       card('', list.map((x) => `<div class="item"><p class="${x.sev}">${x.text}</p><div class="btns"><button class="btn small primary" data-act="${x.act}" ${Object.entries(x.data).map(([k, v]) => `data-${k}="${esc(String(v))}"`).join(' ')}>${x.btn}</button>${x.sev === 'y' ? `<button class="btn small" data-act="chkOk" data-k="${esc(x.k)}">It is fine</button>` : ''}</div></div>`).join(''));
-    h += card('What it cannot catch', '<p class="muted">It only finds things that are impossible or look off. It cannot tell if a number you typed is wrong, or if you forgot to log something. For that, do the balance check each month and compare with your bank.</p><button class="mt8 btn" data-act="openMore" data-v="reconcile">Balance check</button>');
+    h += card('What it cannot catch', '<p class="muted">It only finds things that are impossible or look off. It cannot tell if a number you typed is wrong, or if you forgot to log something. For that, compare with your bank each month.</p>' + (extraOn('cards') ? '<button class="mt8 btn" data-act="openMore" data-v="reconcile">Balance check</button>' : ''));
     return h;
   }
   actions.chkOk = (d) => { S.dismissed['chk' + d.k] = true; save(); render(); };
