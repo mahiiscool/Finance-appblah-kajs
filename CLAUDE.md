@@ -18,11 +18,16 @@ Mahi's girlfriend uses it on her own phone with the blank setup (persona `blank`
 The app is installed on Mahi's iPhone with real data. Never change vault.js, the IndexedDB name, or the encryption. Any change to saved state goes in a one time migration run from `startSession`, safe to run twice.
 
 ## Run the tests before every push
-`node tests/run-all.mjs` runs every suite in `tests/` in headless Chrome (needs Node 22+ and Google Chrome, nothing to install). It must end with "All suites passed". If anything fails, fix it before pushing. Never push with a failing test, and never change a test just to make it pass unless the test itself was wrong.
+`node tests/run-all.mjs` runs every suite in `tests/` in headless Chrome (needs Node 22+ and Google Chrome, nothing to install). It must end with "All suites passed". If anything fails, fix it before pushing. `tests/suite-stress.mjs` loads made up lives into the real app and checks rules that must always hold (the rules are in `tests/stress-page.js`). A failure prints a seed, and `STRESS_SEED=<seed> STRESS_N=1 node tests/suite-stress.mjs` replays it. When you add a new kind of money data, add it to the made up lives and add a rule for it. After a big money change also run it with a new seed and `STRESS_N=3000`.
+
+GitHub runs the same tests on every push and pull request (`.github/workflows/test-and-publish.yml`), and only publishes main when they pass.
+
+Never push with a failing test, and never change a test just to make it pass unless the test itself was wrong.
 
 When you add a feature or fix a bug, add checks for it to a `tests/suite-*.mjs` file (or a new one). Each check uses `fresh(state)` so it starts from its own saved data. Money logic (paychecks, close out, leftover, rollover, refunds, IOUs, funds, yearly costs, trips) always gets a test.
 
 ## Money rules
+* One formula per number. Totals come from the shared formulas near the top of the data helpers in app.js (`spentIn`, `spentMonth`, `fixedPlan`, `monthBudget`, `weekLeft`, `payLeft`, `monthNeed`). Never add up purchases or budgets again on a screen. `tests/suite-one-formula.mjs` fails if you do.
 * A purchase comes out of exactly one place, set by the Paid from choice (`src`). Never set two of paidFromSavings, fromTrip, fromFund, fromYearly, household on one purchase.
 * Amounts are stored rounded to whole cents with `C.round2`. `moneyTidy` cleans any that are not.
 * Check my numbers (`dataCheck`) lists anything impossible. When you add a new kind of money data, add a check for it there too.
