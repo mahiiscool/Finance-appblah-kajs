@@ -1,5 +1,32 @@
 [
   {
+    "v": 66,
+    "date": "2026-12-21",
+    "title": "Month end numbers that agree",
+    "items": [
+      {
+        "type": "fix",
+        "text": "Still has to come in on the Month screen now counts money you already overspent, so it always agrees with On track to save."
+      },
+      {
+        "type": "fix",
+        "text": "When a week runs into a new month, what you overspent on the new month's days carries into the next week. Before, it was wiped as if last month had spent it. This starts now, so your past weeks stay the same."
+      },
+      {
+        "type": "fix",
+        "text": "The Month screen no longer says you stayed under your weekly plan while the month is still going. It tells you where you are headed."
+      },
+      {
+        "type": "fix",
+        "text": "Cover with savings now takes the money out of General savings, and the end of the month no longer asks you to pull that same money again. You can undo a cover in History under General savings."
+      },
+      {
+        "type": "fix",
+        "text": "If you forget to close out a month, Home keeps reminding you instead of dropping it when the next month ends."
+      }
+    ]
+  },
+  {
     "v": 65,
     "date": "2026-12-21",
     "title": "General savings follows what you pull",
@@ -100,7 +127,6 @@
       }
     ]
   },
-
   {
     "v": 62,
     "date": "2026-12-21",
@@ -116,7 +142,6 @@
       }
     ]
   },
-
   {
     "v": 61,
     "date": "2026-12-20",
