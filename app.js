@@ -175,7 +175,7 @@
   }
   // Weekly money for one week. A new amount starts with the week you change it, so past weeks keep what they had.
   function fwAt(ws) {
-    const m = modeFor(C.monthKey(ws)), cur = (S.budget[m] || {}).foodWeek || 0, h = (S.fwHist || {})[m];
+    const m = modeOfWeek(ws), cur = (S.budget[m] || {}).foodWeek || 0, h = (S.fwHist || {})[m];
     if (h) for (const x of h) if (ws < x.until) return x.v;
     return cur;
   }
@@ -258,6 +258,10 @@
   // In summer there is no hard weekly limit. Each period starts the day a paycheck lands and runs until the next one,
   // and the app shows where that paycheck went. Everything counted (spending money and bills) is part of it.
   const byPay = () => S.mode === 'summer' && S.summerByPay !== false;
+  // A week with no limit: a summer week while the app followed paychecks. Its overspending never carries into other weeks.
+  // Going back to a weekly limit starts with the week you do it (summerWeekSince), so the weeks before stay without one.
+  const noLimit = (ws) => modeOfWeek(ws) === 'summer' && (S.summerByPay !== false || (!!S.summerWeekSince && ws < S.summerWeekSince));
+  function setByPay(on) { if (!on && S.summerByPay !== false) S.summerWeekSince = C.weekStart(C.today()); S.summerByPay = !!on; }
   function payPeriods() {
     const t = C.today(), pcs = (S.paychecks || []).filter((x) => x.date <= t), dates = [...new Set(pcs.map((x) => x.date))].sort();
     return dates.map((d, i) => {
@@ -265,23 +269,29 @@
       const inR = (e) => counted(e) && e.date >= d && (!end || e.date <= end);
       const ex = S.expenses.filter(inR), by = {};
       ex.forEach((e) => { by[e.cat] = (by[e.cat] || 0) + e.amount; });
-      return { start: d, end, last, amount: C.round2(sum(pcs.filter((x) => x.date === d), (x) => x.amount)), spent: C.round2(sum(ex, (e) => e.amount)), flex: C.round2(sum(ex.filter((e) => isFlex(e.cat)), (e) => e.amount)), by };
+      const inD = (x) => x.date >= d && (!end || x.date <= end);
+      // Savings moved out of this paycheck: goals logged on payday and money set aside for yearly costs. It is not there to spend.
+      const saved = C.round2(sum(Object.values(S.goals), (g) => sum((g.contribs || []).filter((c) => isPayMove(c) && inD(c)), (c) => c.amount)) + sum(S.yearly || [], (y) => sum((y.saved || []).filter((x) => !x.note && inD(x)), (x) => x.amount)));
+      return { start: d, end, last, amount: C.round2(sum(pcs.filter((x) => x.date === d), (x) => x.amount)), spent: C.round2(sum(ex, (e) => e.amount)), flex: C.round2(sum(ex.filter((e) => isFlex(e.cat)), (e) => e.amount)), by, saved };
     });
   }
   function nextPayday(start) {
-    if (S.nextPay && S.nextPay > start) return S.nextPay;
-    return C.addDays(start, DAYS_PER[(S.budget.summer || {}).freq] || 14);
+    const per = DAYS_PER[(S.budget.summer || {}).freq] || 14;
+    // A check that landed a few days before the payday you set is that payday, so the next one is a full period away.
+    if (S.nextPay && C.daysBetween(start, S.nextPay) > per / 2) return S.nextPay;
+    return C.addDays(start, per);
   }
   function payHero() {
     const btns = '<div class="btns"><button class="btn primary" data-act="add">Log spending</button><button class="btn" data-act="paycheck">I got paid</button></div>';
     const per = payPeriods(), p = per[per.length - 1];
     if (!p) return card('Your paycheck', `<p class="med">Log your first paycheck to start</p><p class="muted">In summer the app follows each paycheck until the next one and shows where it went. No weekly limit.</p>${btns}<button class="mt8 btn small" data-act="summerWeekly">Use a weekly limit instead</button>`);
     const t = C.today(), days = Math.max(1, C.daysBetween(p.start, t) + 1), np = nextPayday(p.start), toNext = C.daysBetween(t, np);
-    const left = C.round2(p.amount - p.spent), pct = p.amount > 0 ? p.spent / p.amount : 0, wk = C.round2(p.flex / (days / 7));
+    const left = C.round2(p.amount - p.spent - p.saved), pct = p.amount > 0 ? (p.spent + p.saved) / p.amount : 0, wk = C.round2(p.flex / (days / 7));
     const bills = C.round2(p.spent - p.flex);
     let h = `<p class="tc big ${left < 0 ? 'r' : ''}">${fm(left)}</p><p class="tc muted">${left < 0 ? 'more than this paycheck' : 'left of this paycheck'} (${fm(p.amount)} from ${C.shortDate(p.start)})</p>${bar(pct, left < 0 ? 'r' : C.status(Math.min(pct, 0.74)))}`;
-    h += `<div class="row mt12"><span>Spending money</span><b>${fm(p.flex)}</b></div><div class="row"><span>Bills and fixed costs</span><b>${fm(bills)}</b></div><div class="row"><span>Day ${days} of about ${Math.max(days, C.daysBetween(p.start, np))}</span><b>${toNext > 0 ? 'Payday in ' + toNext + ' day' + (toNext === 1 ? '' : 's') : 'Payday is due'}</b></div>`;
-    h += `<p class="tc muted small mt8">About ${fm(wk)} a week on spending money so far. No weekly limit, just where your paycheck is going.</p>`;
+    h += `<div class="row mt12"><span>Spending money</span><b>${fm(p.flex)}</b></div><div class="row"><span>Bills and fixed costs</span><b>${fm(bills)}</b></div>${p.saved > 0 ? `<div class="row"><span>Moved to savings</span><b class="g">${fm(p.saved)}</b></div>` : ''}<div class="row"><span>Day ${days} of about ${Math.max(days, C.daysBetween(p.start, np))}</span><b>${toNext > 0 ? 'Payday in ' + toNext + ' day' + (toNext === 1 ? '' : 's') : 'Payday is due'}</b></div>`;
+    h += `<p class="tc muted small mt8">${days >= 7 ? `About ${fm(wk)} a week on spending money so far. ` : ''}No weekly limit, just where your paycheck is going.</p>`;
+    if (!(S.budget.summer.pay > 0)) h += '<p class="small y">Your summer pay is not set, so the month numbers only count paychecks you already logged.</p><button class="mt8 btn small" data-act="openMore" data-v="budgetEdit">Set my summer pay</button>';
     const keys = Object.keys(p.by).filter((k) => p.by[k] > 0.004).sort((a, c) => p.by[c] - p.by[a]);
     const tot = sum(keys, (k) => p.by[k]);
     if (keys.length) h += '<p class="label mt">Where it went</p>' + keys.map((k) => `<div class="rline"><div class="row"><span>${esc(catName(k))}</span><b>${fm(p.by[k])} <span class="muted small">${Math.round(p.by[k] / tot * 100)}%</span></b></div>${bar(p.by[k] / tot, 'b')}</div>`).join('');
@@ -289,6 +299,7 @@
   }
   // The weekly spending money card, used on Home and in Budget > Week.
   function weekHero(ws, isNow) {
+    if (noLimit(ws)) return `<p class="tc big">${fm(weekSpend(ws))}</p><p class="tc muted">spent ${isNow ? 'this' : 'that'} week</p><p class="tc muted small">No weekly limit. In summer the app follows each paycheck instead.</p>`;
     const base = fwAt(ws), we = C.addDays(ws, 6), fw = weekLimit(ws), drop = lastDrop, cut = lastRollCut, sp = weekSpend(ws), left = C.round2(fw - sp), pct = fw > 0 ? sp / fw : (fw < 0 || sp > 0 ? 1 : 0);
     const t = C.today(), days = daysToSunday();
     const today = sum(S.expenses.filter((e) => counted(e) && isFlex(e.cat) && e.date === t), (e) => e.amount);
@@ -312,6 +323,11 @@
   // Income for a month: a fixed number you typed wins, then logged paychecks, then your usual income as an estimate.
   // Which mode (school or summer) a month was in, so old months keep the right usual income.
   function modeFor(mk) { const l = (S.modeLog || []).filter((x) => x.mk <= mk).sort((a, c) => (a.mk < c.mk ? -1 : 1)); return l.length ? l[l.length - 1].mode : S.mode; }
+  // Which mode a week was in. A switch starts with the week you make it, so earlier weeks keep the limit they had.
+  // Switches saved before the day was kept count from the first week of their month, as they always did.
+  function modeOfWeek(ws) { const sat = C.addDays(ws, 6), mk = C.monthKey(ws), l = (S.modeLog || []).filter((x) => (x.d ? x.d <= sat : x.mk <= mk)).sort((a, c) => (a.mk < c.mk ? -1 : 1)); return l.length ? l[l.length - 1].mode : S.mode; }
+  // A month where you changed jobs has two kinds of paychecks, so there is no usual amount to compare it with.
+  const switchedIn = (mk) => (S.modeLog || []).some((x) => x.mk === mk) && modeFor(mk) !== modeFor(C.shiftMonthKey(mk, -1));
   // Time off: a month where you expect less pay than usual, with the gap covered from savings.
   const offOf = (mk) => (S.timeOffOn ? (S.timeOff || {})[mk] : undefined);
   const usualPay = (mk) => incomeOf(modeFor(mk));
@@ -378,7 +394,7 @@
     const bills = C.round2(sum(S.cats.filter((c) => c.kind === 'fixed'), (c) => b.amounts[c.id] || 0)), weekly = monthPlan(mk), plan = C.round2(bills + weekly);
     // While the month runs, need follows what already happened: what you spent plus what is still planned, so it always agrees with on track to save.
     const out = monthOut(mk), ahead = mk === C.monthKey(t) ? C.round2(fixedAhead(mk) + flexAhead(mk)) : null, need = ahead === null ? plan : C.round2(out + ahead);
-    const days = paydaysIn(mk, done ? null : t), per = checkFor(mk);
+    const per = checkFor(mk), days = per > 0 && !switchedIn(mk) ? paydaysIn(mk, done ? null : t) : null;
     // While the month runs, a payday only counts as missed once it has passed. Today's paycheck is not missed yet.
     const past = days && !done ? days.filter((d) => d < t) : days, gap = past ? C.round2(past.length * per - got) : 0;
     const expected = days ? C.round2(days.length * per) : null, missed = expected === null ? null : gap >= per / 2 ? gap : 0;
@@ -404,7 +420,8 @@
   // A starting amount or a shortfall covered from savings never came from that month's checking, so they do not count.
   const yrMoved = (mk) => C.round2(sum(S.yearly || [], (y) => sum((y.saved || []).filter((x) => !x.note && C.monthKey(x.date) === mk), (x) => x.amount)));
   // Savings you moved to goals on payday that month. That money already left checking.
-  const payMoved = (mk) => C.round2(sum(Object.values(S.goals), (g) => sum((g.contribs || []).filter((c) => !c.bonus && (c.fromPay || c.note === 'From paycheck') && C.monthKey(c.date) === mk), (c) => c.amount)));
+  const isPayMove = (c) => !c.bonus && (c.fromPay || c.note === 'From paycheck');
+  const payMoved = (mk) => C.round2(sum(Object.values(S.goals), (g) => sum((g.contribs || []).filter((c) => isPayMove(c) && C.monthKey(c.date) === mk), (c) => c.amount)));
   // What to move to savings after a month: what was left, minus what you already saved on payday.
   // Nothing when that month needs money pulled from savings instead, so the app never says both.
   function leftToMove(mk) {
@@ -541,12 +558,16 @@
     for (let i = 1; i <= n; i++) {
       const ws = C.addDays(cur, -7 * i);
       if (ws < first) break;
-      out.push({ ws, sp: weekSpend(ws), lim: weekLimit(ws), base: fwAt(ws), cov: coverOf(ws) });
+      out.push({ ws, sp: weekSpend(ws), lim: weekLimit(ws), base: fwAt(ws), cov: coverOf(ws), free: noLimit(ws) });
     }
     return out;
   }
+  // A past week over its limit. Weeks with no limit are never over or under.
+  const wkOver = (w) => !w.free && w.sp > w.lim;
+  const underLine = (pw) => { const l = pw.filter((w) => !w.free); return l.length ? `${l.filter((w) => w.sp <= w.lim).length} of ${l.length} week${l.length === 1 ? '' : 's'} under the limit` : ''; };
   // Over or under for a past week. Under only counts that week's own money, so rollover is never counted as under twice.
   function weekWord(w) {
+    if (w.free) return '';
     if (w.sp > w.lim) return fm(w.sp - w.lim) + ' over';
     const own = C.round2(Math.min(w.lim, w.base + w.cov) - w.sp);
     return own >= 0 ? fm(own) + ' under' : 'used ' + fm(-own) + ' rolled over';
@@ -725,12 +746,12 @@
     return C.round2(Math.min(over, Math.max(0, flexBetween(C.addDays(mEnd, 1), we) - base * C.daysBetween(mEnd, we) / 7)));
   }
   function weekLimit(ws) {
-    lastDrop = null;
+    lastDrop = null; lastRollCut = 0;
     const base = fwAt(ws);
     const rs = S.rollover && S.rollSince ? C.weekStart(S.rollSince) : null;
     const os = S.overCarry && S.overSince ? C.weekStart(S.overSince) : null;
     const cov = coverOf(ws);
-    if (!base || (!rs && !os)) return C.round2(base + cov);
+    if (!base || (!rs && !os) || noLimit(ws)) return C.round2(base + cov);
     let w = rs && os ? (rs < os ? rs : os) : rs || os; const early = C.addDays(ws, -84); if (w < early) w = early;
     let carry = 0, prevMk = null, cross = 0;
     // Overspending can be spread over the next 1 to 4 weeks. Each week it takes back an equal share of what is still owed,
@@ -754,7 +775,7 @@
     for (; w < ws; w = C.addDays(w, 7)) {
       settle(C.monthKey(w));
       N = NN(w); if (k > N) k = N;
-      const bw = fwAt(w); cross = 0; if (!bw) { carry = 0; continue; }
+      const bw = fwAt(w); cross = 0; if (!bw || noLimit(w)) { carry = 0; k = N; continue; }
       let inst = carry;
       if (N > 1 && carry < 0) { const r = payback(carry, bw); carry = r.c; inst = r.i; }
       const rem = C.round2(carry - inst), left = C.round2(bw + (crossOn(w) ? inst - rollCut(w, inst, bw) : inst) + coverOf(w) - weekSpend(w)), nc = C.round2(rem + left);
@@ -978,7 +999,7 @@
         let h = '';
       if (new Date().getDay() === 0 && !S.dismissed['sun' + t]) {
         const open = S.ious.filter((i) => !i.settled).length;
-        h += card('Sunday review', `<p class="med">Review the week and settle up</p>${(() => { const w = pastWeeks(1)[0]; return w ? `<p class="${w.sp > w.lim ? 'r' : 'g'}">Last week: ${fm(w.sp)} of ${fm(w.lim)}, ${fm(Math.abs(w.lim - w.sp))} ${w.sp > w.lim ? 'over' : 'under'}.</p>` : ''; })()}${extraOn('ious') ? `<p class="muted">${open ? open + ' open IOU' + (open === 1 ? '' : 's') + ' to look at.' : 'No open IOUs.'}</p>` : ''}<div class="btns"><button class="btn" data-act="sundayWeek">Last week's report</button>${extraOn('ious') ? '<button class="btn" data-act="sundayIous">IOUs</button>' : ''}</div><button class="mt btn" data-act="dismissSun">Dismiss</button>`, 'note');
+        h += card('Sunday review', `<p class="med">Review the week and settle up</p>${(() => { const w = pastWeeks(1)[0]; return w && w.free ? `<p>Last week: ${fm(w.sp)} of spending money.</p>` : w ? `<p class="${w.sp > w.lim ? 'r' : 'g'}">Last week: ${fm(w.sp)} of ${fm(w.lim)}, ${fm(Math.abs(w.lim - w.sp))} ${w.sp > w.lim ? 'over' : 'under'}.</p>` : ''; })()}${extraOn('ious') ? `<p class="muted">${open ? open + ' open IOU' + (open === 1 ? '' : 's') + ' to look at.' : 'No open IOUs.'}</p>` : ''}<div class="btns"><button class="btn" data-act="sundayWeek">Last week's report</button>${extraOn('ious') ? '<button class="btn" data-act="sundayIous">IOUs</button>' : ''}</div><button class="mt btn" data-act="dismissSun">Dismiss</button>`, 'note');
       }
         return h;
       },
@@ -1010,8 +1031,8 @@
       },
       recent: () => {
         let h = '';
-      const pw = pastWeeks(4), under = pw.filter((w) => w.sp <= w.lim).length;
-      if (pw.length) h += card('Recent weeks', `<p class="med">${under} of ${pw.length} week${pw.length === 1 ? '' : 's'} under the limit</p>` + pw.map((w) => `<div class="row item"><span>${C.shortDate(w.ws)}</span><b class="${w.sp > w.lim ? 'r' : 'g'}">${fm(w.sp)} <span class="muted small">${weekWord(w)}</span></b></div>`).join(''));
+      const pw = pastWeeks(4), ul = underLine(pw);
+      if (pw.length) h += card('Recent weeks', (ul ? `<p class="med">${ul}</p>` : '') + pw.map((w) => `<div class="row item"><span>${C.shortDate(w.ws)}</span><b class="${w.free ? '' : wkOver(w) ? 'r' : 'g'}">${fm(w.sp)} <span class="muted small">${weekWord(w)}</span></b></div>`).join(''));
         return h;
       },
       bills: () => {
@@ -1072,8 +1093,8 @@
     h += card(ui.wOff === 0 ? 'Spent this week' : 'Spent that week', (list.length ? list.map(expRow).join('') + '<p class="muted small mt8">Tap a purchase to change it, move its date, or delete it.</p>' : '<p class="muted">Nothing logged yet.</p>') + (ui.wOff < 0 ? `<button class="mt btn" data-act="addToWeek" data-d="${we}">Add a purchase to that week</button>` : ''));
     const pw = pastWeeks(8);
     if (pw.length) {
-      const avg = sum(pw, (w) => w.sp) / pw.length, mx = Math.max(...pw.map((w) => Math.max(w.sp, w.lim)), 1);
-      h += card('Past weeks', `<p class="muted">Average ${fm(avg)} a week. ${pw.filter((w) => w.sp <= w.lim).length} of ${pw.length} under the limit.</p>` + pw.map((w) => `<div class="rline"><div class="row"><span>${C.shortDate(w.ws)}</span><b class="${w.sp > w.lim ? 'r' : ''}">${fm(w.sp)} <span class="muted small">of ${fm(w.lim)}</span></b></div>${bar(w.sp / mx, w.sp > w.lim ? 'r' : 'g')}</div>`).join(''));
+      const avg = sum(pw, (w) => w.sp) / pw.length, mx = Math.max(...pw.map((w) => (w.free ? w.sp : Math.max(w.sp, w.lim))), 1);
+      h += card('Past weeks', `<p class="muted">Average ${fm(avg)} a week.${underLine(pw) ? ' ' + underLine(pw) + '.' : ''}</p>` + pw.map((w) => `<div class="rline"><div class="row"><span>${C.shortDate(w.ws)}</span><b class="${wkOver(w) ? 'r' : ''}">${fm(w.sp)}${w.free ? '' : ` <span class="muted small">of ${fm(w.lim)}</span>`}</b></div>${bar(w.sp / mx, w.free ? 'b' : wkOver(w) ? 'r' : 'g')}</div>`).join(''));
     }
     return h;
   }
@@ -1289,7 +1310,7 @@
     ['Autopay bills', 'You do not have to find this setting. Home asks about each bill once: tap Yes, autopay if it comes out by itself. You can also open it in Recurring bills and tick Autopay. Subscriptions you add from More, Budget and income start on Autopay and get checked off right away if their day already passed this month. From then on the app checks it off for you every month: on its due day, or on the 1st if it has no due day. It counts as spent right away, so you never log it. If the bank charge shows up in an import, it is matched to the bill, so it only counts once. Skipped a month or cancelled it? Uncheck it for that month and the app leaves it off and does not call it late. Uncheck Autopay to stop it for good. If it autopays on a credit card, set Paid from to that card so the card balance is right.', [['Recurring bills', 'openMore', { v: 'bills' }]]],
     ['How your month adds up', 'Budget, Month, Month result shows the math. What you saved = the paychecks you logged that month, minus your bills (autopay ones count by themselves), minus everything you logged (gas, haircut, weekly money, and the rest). Spending less than the budget on gas or anything else counts as saved. A paycheck counts in the month it lands in your bank, even if the work was last month. It also shows a typical month: your usual income minus your whole budget, so you can see if this month was better or worse. If a month cost more than you made, the 1st tells you to pull the difference from savings.', [['See this month', 'bview', { v: 'month', go: 1 }]]],
     ['The To do card', 'Home shows a To do card when something needs you: a paycheck to log, a bill past due, a refund you are waiting on, a backup. Tap the button to do it, or Later to hide it until tomorrow. If a payday really had no paycheck, tap No paycheck. The app keeps track so you do not have to.', []],
-    ['Summer budget', 'Tap the School year or Summer tag under the date on Home to switch. In summer the app follows each paycheck until the next one instead of a weekly limit: what is left of it, spending money versus bills, where it went, and about how much you spend a week. Past paychecks shows every earlier one. You can turn this off in Budget and income if you want the weekly limit back.', [['Budget and income', 'openMore', { v: 'budgetEdit' }]]],
+    ['Summer budget', 'Tap the School year or Summer tag under the date on Home to switch. In summer the app follows each paycheck until the next one instead of a weekly limit: what is left of it, spending money versus bills, where it went, and about how much you spend a week. Money you move to savings on payday comes out of what is left. Weeks have no limit then, so nothing you spend in summer shrinks your first weeks back at school. A switch starts with the week you make it. Past paychecks shows every earlier one. You can turn this off in Budget and income if you want the weekly limit back.', [['Budget and income', 'openMore', { v: 'budgetEdit' }]]],
     ['Card payoff', 'Turn on Card balances and payoff in Settings, Extras first. Then More, Card payoff. Give each credit card a plan: pay the full statement each month, or pay it off over a number of months (add the interest rate and minimum payment if you know them). Two weeks before the due day the app asks for your balance, compares it with last time, and tells you what to pay. If the balance went up, the payment goes up so you still finish on time. With more than one card, set what you can put toward cards each month. Minimums are paid first, then the plans, and extra goes to the highest interest card. The Card payoff line shows in your plan check.', [['Card payoff', 'openMore', { v: 'cardPayoff' }]]],
     ['Going over', 'If you spend more than your weekly money, next week starts with that much less. To spread it out instead, pick 2, 3, or 4 weeks under Pay it back over in Budget and income, under Rollover. A new choice starts with the current week, so past weeks keep the limits they had. Each week takes back an equal share, never more than half of your weekly money. Go over again and it spreads the new total out again, and anything that does not fit in those weeks is covered by your savings. If a week goes really bad, use Cover with savings on Home. General savings goes down by it, and it counts toward what you pull at the end of the month. A week that runs into a new month is split: what you overspent on days in the new month carries on, and the rest comes out of what last month saved. You can turn this off under Rollover too.', []],
     ['The 1st of the month', 'On the 1st, Home looks at last month: the paychecks you logged versus what the month really cost (your bills plus everything you logged). If you came up short, it tells you exactly how much to pull from savings. Tap I pulled it and General savings goes down by that much. Tapped it by mistake? In Goals, open History under General savings and tap Undo. A month you have not closed out stays on Home until you do. If a bill was never checked off, it tells you, so the number is right.', [['See this month', 'bview', { v: 'month', go: 1 }]]],
@@ -1554,13 +1575,14 @@
     const line = (label, left, after) => `<div class="item"><div class="t">${label}</div><div class="row"><span class="muted">Now</span><span>${fm(left)} ${left < 0 ? 'over' : 'left'}</span></div><div class="row"><span class="muted">After</span><b class="${after < 0 ? 'r' : after < price ? 'y' : 'g'}">${fm(after)} ${after < 0 ? 'over' : 'left'}</b></div></div>`;
     let out = '';
     if (isFlex(cat)) {
-      const l = weekLimit(ws) - weekSpend(ws); out += line('This week, spending money', l, l - price);
+      const pp = byPay() ? payPeriods().pop() : null, l = byPay() ? (pp ? C.round2(pp.amount - pp.spent - pp.saved) : null) : C.round2(weekLimit(ws) - weekSpend(ws)), wide = byPay() ? 'this paycheck' : 'this week';
+      if (l !== null) out += line(byPay() ? 'This paycheck' : 'This week, spending money', l, l - price);
       const pl = monthPlan(mk) - monthFlex(mk);
       out += line('This month, spending money', pl, pl - price);
       const tl0 = plannedSpend() - sum(Object.values(ms));
       out += line('This month, whole budget', tl0, tl0 - price);
-      const bad = l - price < 0 || pl - price < 0;
-      return card('Impact', (bad ? '<p class="med r">That puts you over your spending money.</p>' : (l - price < price ? '<p class="med y">It fits, but this week gets tight.</p>' : '<p class="med g">It fits comfortably.</p>')) + out);
+      const bad = (l !== null && l - price < 0) || pl - price < 0;
+      return card('Impact', (bad ? '<p class="med r">That puts you over your spending money.</p>' : (l !== null && l - price < price ? `<p class="med y">It fits, but ${wide} gets tight.</p>` : '<p class="med g">It fits comfortably.</p>')) + out);
     }
     const cl = (b.amounts[cat] || 0) - (ms[cat] || 0);
     out += line('This month, ' + esc(catName(cat)), cl, cl - price);
@@ -1587,7 +1609,8 @@
     h += trend;
     if (isW) {
       const fw = weekLimit(r.from), fs = C.round2(sum(Object.keys(r.byCat).filter(isFlex), (k) => r.byCat[k]));
-      if (fw || budgetOf().foodWeek) h += card('Spending money', `<p class="big ${fs > fw ? 'r' : 'g'}">${fm(fs)} <span class="muted med">of ${fm(fw)}</span></p>${bar(fw > 0 ? fs / fw : 1, C.status(fw > 0 ? fs / fw : 1))}<p class="muted">${fs > fw ? fm(fs - fw) + ' over the weekly limit.' : fm(fw - fs) + ' under the weekly limit.'}</p>`);
+      if (noLimit(r.from)) h += card('Spending money', `<p class="big">${fm(fs)}</p><p class="muted">No weekly limit. In summer the app follows each paycheck instead.</p>`);
+      else if (fw || budgetOf().foodWeek) h += card('Spending money', `<p class="big ${fs > fw ? 'r' : 'g'}">${fm(fs)} <span class="muted med">of ${fm(fw)}</span></p>${bar(fw > 0 ? fs / fw : 1, C.status(fw > 0 ? fs / fw : 1))}<p class="muted">${fs > fw ? fm(fs - fw) + ' over the weekly limit.' : fm(fw - fs) + ' under the weekly limit.'}</p>`);
     }
 
     const cats = Object.keys(r.byCat).sort((a, c) => r.byCat[c] - r.byCat[a]);
@@ -2351,8 +2374,9 @@
     mode(d) {
       if (d.m !== S.mode) {
         const mk = C.monthKey(C.today());
-        S.modeLog = S.modeLog || [{ mk: '0000-00', mode: S.mode }];
-        S.modeLog = S.modeLog.filter((x) => x.mk !== mk); S.modeLog.push({ mk, mode: d.m });
+        S.modeLog = (S.modeLog || [{ mk: '0000-00', mode: S.mode }]).filter((x) => x.mk !== mk);
+        // Switching back in the same month undoes the switch. Otherwise it remembers the day, so earlier weeks keep their limit.
+        if (modeFor(mk) !== d.m || !S.modeLog.length) S.modeLog.push({ mk, mode: d.m, d: C.today() });
       }
       const was = S.mode; S.mode = d.m; save(); render();
       if (was !== d.m) toast('Now on the ' + (d.m === 'school' ? 'school year' : 'summer') + ' budget');
@@ -2407,12 +2431,12 @@
       openSheet(`<h2>Budget mode</h2><p class="muted">Switch when school ends or summer starts. School year keeps a weekly limit. Summer follows each paycheck instead.</p><div class="seg mt8"><button class="${S.mode === 'school' ? 'on' : ''}" data-act="modePick" data-m="school">School year</button><button class="${S.mode === 'summer' ? 'on' : ''}" data-act="modePick" data-m="summer">Summer</button></div>${S.mode === 'summer' ? `<label class="check mt12"><input type="checkbox" data-act="toggleSummerPay" ${S.summerByPay !== false ? 'checked' : ''}>Follow each paycheck instead of a weekly limit</label><p class="muted small">Untick it to use a strict weekly budget in summer too.</p>` : ''}<div class="btns"><button class="btn" data-act="closeSheet">Cancel</button></div>`);
     },
     modePick(d) { actions.mode(d); closeSheet(); },
-    summerWeekly() { S.summerByPay = false; save(); render(); toast('Summer now uses a weekly limit'); },
-    summerByPay() { S.summerByPay = true; save(); render(); toast('Summer now follows each paycheck'); },
-    toggleSummerPay(d, el) { S.summerByPay = el.checked; save(); render(); },
+    summerWeekly() { setByPay(false); save(); render(); toast('Summer now uses a weekly limit'); },
+    summerByPay() { setByPay(true); save(); render(); toast('Summer now follows each paycheck'); },
+    toggleSummerPay(d, el) { setByPay(el.checked); save(); render(); },
     payHistory() {
       const per = payPeriods().slice().reverse();
-      openSheet(`<h2>Past paychecks</h2><p class="muted">Each paycheck until the next one.</p>` + per.map((p) => { const left = C.round2(p.amount - p.spent); return `<div class="item"><div class="row"><b>${C.shortDate(p.start)}${p.end ? ' to ' + C.shortDate(p.end) : ', now'}</b><b>${fm(p.amount)}</b></div><div class="row muted small"><span>Spent ${fm(p.spent)} (spending money ${fm(p.flex)})</span><span class="${left < 0 ? 'r' : 'g'}">${left < 0 ? fm(-left) + ' over' : fm(left) + ' kept'}</span></div></div>`; }).join('') + `<div class="btns"><button class="btn" data-act="closeSheet">Close</button></div>`);
+      openSheet(`<h2>Past paychecks</h2><p class="muted">Each paycheck until the next one.</p>` + per.map((p) => { const left = C.round2(p.amount - p.spent); return `<div class="item"><div class="row"><b>${C.shortDate(p.start)}${p.end ? ' to ' + C.shortDate(p.end) : ', now'}</b><b>${fm(p.amount)}</b></div><div class="row muted small"><span>Spent ${fm(p.spent)} (spending money ${fm(p.flex)})${p.saved > 0 ? ', moved ' + fm(p.saved) + ' to savings' : ''}</span><span class="${left < 0 ? 'r' : 'g'}">${left < 0 ? fm(-left) + ' over' : fm(left) + ' kept'}</span></div></div>`; }).join('') + `<div class="btns"><button class="btn" data-act="closeSheet">Close</button></div>`);
     },
     sheetBg(d, el, ev) { if (ev.target === el) closeSheet(); },
     bview(d) { if (d.go) { ui.tab = 'budget'; ui.more = null; ui.mk = null; } ui.bview = d.v; render(); if (d.go) window.scrollTo(0, 0); },
@@ -3588,8 +3612,9 @@
     return plan >= 1 ? { v: C.round2(plan), from: 'your savings plan' } : null;
   }
   function wishAfford(w) {
-    const ws = C.weekStart(C.today()), left = C.round2(weekLimit(ws) - weekSpend(ws)), sr = saveRate();
-    let s = left >= w.price ? `<p class="g">Fits in this week's spending money. You have ${fm(left)} left this week.</p>` : `<p class="muted">Does not fit in this week's spending money${left > 0 ? ' (' + fm(left) + ' left)' : ''}.</p>`;
+    const ws = C.weekStart(C.today()), pp = byPay() ? payPeriods().pop() : null, left = byPay() ? (pp ? C.round2(pp.amount - pp.spent - pp.saved) : 0) : C.round2(weekLimit(ws) - weekSpend(ws)), sr = saveRate();
+    let s = byPay() ? (left >= w.price ? `<p class="g">Fits in what is left of this paycheck. You have ${fm(left)} left.</p>` : `<p class="muted">Does not fit in what is left of this paycheck${left > 0 ? ' (' + fm(left) + ' left)' : ''}.</p>`)
+      : left >= w.price ? `<p class="g">Fits in this week's spending money. You have ${fm(left)} left this week.</p>` : `<p class="muted">Does not fit in this week's spending money${left > 0 ? ' (' + fm(left) + ' left)' : ''}.</p>`;
     if (sr) { const m = w.price / sr.v; s += `<p class="muted small">Saving for it: about ${m < 1 ? Math.max(1, Math.ceil(m * 30.44)) + ' days' : (Math.round(m * 10) / 10) + ' month' + (Math.round(m * 10) / 10 === 1 ? '' : 's')} at ${fm(sr.v)} a month, based on ${sr.from}.</p>`; }
     else s += '<p class="muted small">Set a savings plan in Budget and income to see how long it takes to save for it.</p>';
     return s;

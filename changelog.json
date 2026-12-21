@@ -1,5 +1,44 @@
 [
   {
+    "v": 67,
+    "date": "2026-12-21",
+    "title": "Summer mode is ready for summer",
+    "items": [
+      {
+        "type": "fix",
+        "text": "Going back to School year after summer no longer starts you hundreds of dollars over. Weeks in summer have no limit, so what you spent then does not shrink your first weeks at school."
+      },
+      {
+        "type": "fix",
+        "text": "While summer follows your paychecks, Home, Budget, and Reports no longer say you are over a weekly limit or tell you to spend nothing until Sunday. They just show what you spent."
+      },
+      {
+        "type": "fix",
+        "text": "Money you move to savings on payday now comes out of what is left of this paycheck. Before, it still looked like money you could spend."
+      },
+      {
+        "type": "fix",
+        "text": "Switching between School year and Summer in the middle of a month keeps the limits your earlier weeks had, and no longer says you missed pay just because your two jobs pay differently."
+      },
+      {
+        "type": "fix",
+        "text": "If a check lands a day or two early, the next payday is counted from there instead of saying payday is tomorrow."
+      },
+      {
+        "type": "fix",
+        "text": "The about this much a week number waits until a paycheck is a week old, so one big day does not make it look huge."
+      },
+      {
+        "type": "change",
+        "text": "In summer, Can I afford this and the Wishlist check what is left of your paycheck instead of a weekly limit."
+      },
+      {
+        "type": "new",
+        "text": "If your summer pay is not set, Home reminds you and takes you right to it."
+      }
+    ]
+  },
+  {
     "v": 66,
     "date": "2026-12-21",
     "title": "Month end numbers that agree",
