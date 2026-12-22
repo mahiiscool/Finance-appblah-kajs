@@ -1,5 +1,44 @@
 [
   {
+    "v": 69,
+    "date": "2026-12-22",
+    "title": "Savings stays right after the month ends",
+    "items": [
+      {
+        "type": "fix",
+        "text": "Remember a purchase after you tapped I moved it? Home now asks you to pull that much back, so General savings stays right."
+      },
+      {
+        "type": "fix",
+        "text": "Log a forgotten paycheck after you pulled from savings, and Home now counts what you pulled when it tells you how much to move back."
+      },
+      {
+        "type": "fix",
+        "text": "Deleting what a month left you from General savings now makes Home ask about that month again."
+      },
+      {
+        "type": "fix",
+        "text": "On track to save now goes up when a bill costs less than usual, gets a refund, or is left off for the month."
+      },
+      {
+        "type": "fix",
+        "text": "On track to save now counts overspending that shrinks next week. Before, it jumped up on Sunday even when nothing changed."
+      },
+      {
+        "type": "fix",
+        "text": "Typed one income total for the month? It now counts as your pay, so the app no longer says you missed paychecks. If you log paychecks that add up to more than you typed, the paychecks win."
+      },
+      {
+        "type": "fix",
+        "text": "Something small in the same type as a bill, like a haircut tip or a phone case, no longer checks off the whole bill."
+      },
+      {
+        "type": "change",
+        "text": "Every month now keeps its own pay and budget. A raise, a new price, or a cancelled bill never changes a month that is over."
+      }
+    ]
+  },
+  {
     "v": 68,
     "date": "2026-12-21",
     "title": "One answer for every number",

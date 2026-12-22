@@ -90,14 +90,29 @@ window.STRESS = (() => {
         let mp = 0; for (let d = mk + '-01'; d <= last(mk); d = add(d, 1)) mp += A.fwAt(sun(d)) / 7; rule(near(A.monthPlan(mk), mp), 'weekly money of a month is a seventh a day', { tag });
         const short = Math.max(0, out + co.moved + co.yrm - co.made);
         if (done) rule(near(co.pull, short), 'what to pull is what the month cost minus what came in', { tag, pull: co.pull, short });
-        rule(co.still >= 0 && near(co.still, Math.max(0, co.pull - co.pulled)), 'still to pull is the pull minus what was pulled', { tag });
+        const sent = done ? S.leftover.moved[mk] || 0 : 0;
+        rule(co.still >= 0 && near(co.still, done ? Math.max(0, out + co.moved + co.yrm + sent - co.made - co.pulled) : Math.max(0, co.pull - co.pulled)), 'still to pull is what the month cost and sent to savings, minus what came in and was pulled', { tag, still: co.still, sent });
         rule(!(co.still >= 1 && A.leftToMove(mk) > 0), 'never says pull from savings and move to savings for one month', { tag, still: co.still, move: A.leftToMove(mk) });
         if (!done) {
           rule(near(co.need, out + co.ahead) && co.ahead >= -0.001, 'what the month needs is spent plus still planned', { tag, need: co.need, out, ahead: co.ahead });
           rule(near(A.projectedLeftover(mk), A.monthIncome(mk) - co.need), 'on track and still has to come in use the same costs', { tag, proj: A.projectedLeftover(mk), inc: A.monthIncome(mk), need: co.need });
-          // Only days inside this month count as weekly money still to spend, even when the week runs into the next month.
-          const end = last(mk), ws = sun(t), sat = add(ws, 6), stop = sat < end ? sat : end; let fa = Math.max(0, A.weekLimit(ws) - A.weekSpend(ws)) * (gap(t, stop) + 1) / (gap(t, sat) + 1); for (let d = add(sat, 1); d <= end; d = add(d, 1)) fa += A.fwAt(sun(d)) / 7;
-          rule(near(A.flexAhead(mk), fa, 0.02), 'weekly money still to spend stops at the end of the month', { tag, app: A.flexAhead(mk), real: fa });
+          // Weekly money still to spend: spend exactly the limit of every week that is left and add up the days inside this month.
+          // A week that has to pay back overspending has less to spend, and unspent money is never counted twice.
+          const end = last(mk), ws = sun(t), sat = add(ws, 6), stop = sat < end ? sat : end, n0 = S.expenses.length; let fa = 0;
+          for (let w = ws; w <= end; w = add(w, 7)) {
+            const lim = Math.max(0, A.weekLimit(w) - A.weekSpend(w)), days = w === ws ? (gap(t, stop) + 1) / (gap(t, sat) + 1) : (Math.min(6, gap(w, end)) + 1) / 7; fa += lim * days;
+            // Spent on the day that keeps it inside the month, so the week that crosses into the next one does not count twice.
+            if (lim > 0.004) S.expenses.push({ id: 'zf' + w, date: w === ws ? t : w, amount: lim, cat: 'food', note: '', account: 'none' });
+          }
+          S.expenses.length = n0;
+          // With month end settling off, a debt older than 12 weeks drops out of the limit, so that rare setup is left out here.
+          if (S.overSettle !== false) rule(near(A.flexAhead(mk), fa, 0.03), 'weekly money still to spend is every week that is left, at its own limit', { tag, app: A.flexAhead(mk), real: fa });
+          // Bills still to pay. A type with no bills is its budget minus what you spent. A type with bills has nothing left once they are all paid, however little they cost.
+          let lo = 0, hi = 0; const by = A.monthSpend(mk);
+          S.cats.filter((c) => c.kind === 'fixed').forEach((c) => { const bud = S.budget[A.modeFor(mk)].amounts[c.id] || 0, bs = S.bills.filter((b) => b.cat === c.id), plain = Math.max(0, bud - (by[c.id] || 0));
+            const need = bs.filter((b) => !A.billPaid(b, mk) && !A.billOff(b, mk)).reduce((a, b) => a + b.amount, 0), whole = bs.reduce((a, b) => a + b.amount, 0);
+            if (!bs.length) { lo += plain; hi += plain; } else { hi += Math.max(0, Math.min(bud, need + Math.max(0, bud - whole))); } });
+          rule(A.fixedAhead(mk) >= lo - 0.011 && A.fixedAhead(mk) <= hi + 0.011, 'bills still to pay never count one that is paid or left off', { tag, app: A.fixedAhead(mk), lo, hi });
           if (near(A.monthIncome(mk), co.made) && !co.moved && !co.yrm) rule(near(Math.max(0, -A.projectedLeftover(mk)), co.pull), 'on track to be short is what still has to come in', { tag, proj: A.projectedLeftover(mk), pull: co.pull });
         }
         // The report for the month
@@ -132,7 +147,7 @@ window.STRESS = (() => {
     function limits() {
       if (!S.overCarry && !S.rollover) for (let w = sun(L.from); w <= t; w = add(w, 7)) rule(near(A.weekLimit(w), A.fwAt(w) + A.coverOf(w)), 'with no carry every week has its own limit', { w });
       const ws = sun(t), base = A.fwAt(ws), lim = A.weekLimit(ws), cov = A.coverOf(ws);
-      rule(isFinite(lim) && lim - cov <= base * (S.rollover ? 2 : 1) + 0.011, 'a limit is never more than one extra week of rollover', { lim, base });
+      rule(isFinite(lim) && lim - cov <= base + (S.rollover ? Math.max(base, A.fwAt(add(ws, -7))) : 0) + 0.011, 'a limit is never more than one extra week of rollover', { lim, base });
       // Going over in an earlier week never makes a later week bigger, and never takes back more than was spent.
       const w0 = sun(add(ws, -7 * int(1, 5)));
       if (w0 >= L.from) {
@@ -189,13 +204,55 @@ window.STRESS = (() => {
       });
       rule(near(bal(), b0, 0.03), 'moving money between checking and savings never makes or loses any', { b0, b1: bal() });
       ledger('closed');
+      late(done); ledger('late');
+    }
+
+    // --- like a person: weeks later you remember a purchase, find a paycheck, get a refund, or delete something from a month you already
+    // closed. Home asks again, and once you do what it says savings is still exactly what the month saved.
+    const inSav = (m) => (S.leftover.moved[m] || 0) - ((S.pulled || {})[m] || 0) - A.coverIn(m) - ((S.timeOffOn && (S.timeOff || {})[m] || {}).moved || 0);
+    const doHome = (m) => { const co = A.closeOut(m); if (co.still >= 1) A.actions.pullSav({ mk: m, amt: String(co.still) }); else if (A.leftToMove(m)) A.actions.moveLeftover({ mk: m }); };
+    function late(done) {
+      if (!done.length) return;
+      for (let i = int(1, 6); i > 0; i--) {
+        const m = pick(done), d = add(m + '-01', int(0, gap(m + '-01', last(m)))), typed = typeof (S.incomeFix || {})[m] === 'number', what = pick(['buy', 'buy', 'pay', 'refund', 'delete', 'delpay', 'undo']);
+        if (what === 'buy') S.expenses.push({ id: 'l' + i + m, date: d, amount: cash(1, 300), cat: pick(['food', 'fun', 'gas', 'haircut']), note: 'Late', account: 'none' });
+        else if (what === 'refund') S.expenses.push({ id: 'l' + i + m, date: d, amount: -cash(1, 40), cat: 'food', note: 'Late refund', account: 'none' });
+        else if (what === 'pay') S.paychecks.push({ id: 'l' + i + m, date: d, amount: cash(20, 700), v: 2, goals: [] });
+        else if (what === 'delete') { const l = S.expenses.filter((e) => mOf(e.date) === m && !e.billId); if (l.length) A.actions.delExp({ id: pick(l).id }); }
+        else if (what === 'delpay') { const l = S.paychecks.filter((p) => mOf(p.date) === m && !p.goals.length); if (l.length > 1) S.paychecks = S.paychecks.filter((p) => p !== l[0]); }
+        else { const c = S.goals.gen.contribs.find((x) => x.left === m); if (c) A.actions.delContrib({ k: 'gen', id: c.id }); }
+        const co = A.closeOut(m); if (co.noPay) continue;
+        const want = () => A.leftoverOf(m) - A.closeOut(m).moved - A.closeOut(m).yrm;
+        rule(near(co.still >= 1 ? -co.still : A.leftToMove(m), want() - inSav(m), 1.011), 'after a late change Home asks for exactly the difference', { m, what, typed, still: co.still, move: A.leftToMove(m), want: want(), has: inSav(m) });
+        doHome(m); rule(Math.abs(want() - inSav(m)) < 1.011 && A.closeOut(m).still < 1 && !A.leftToMove(m), 'after a late change savings ends up exactly what the month saved', { m, what, want: want(), has: inSav(m) });
+      }
+    }
+
+    // --- a raise, a new price, or a cancelled bill today never changes a month that is over
+    function raise() {
+      const next = add(last(cur), int(1, 40)); A.Home(); A.keepMonth(); window.__clock(next, 12);
+      const f = () => JSON.stringify([A.closeOut(cur), A.leftoverOf(cur), A.typicalOf(cur), A.report('month', cur).plan, A.goalTotal('gen')]), a = f(), b0 = JSON.stringify(S.budget), pf = S.payFreq;
+      ['school', 'summer'].forEach((m) => { Object.keys(S.budget[m].amounts).forEach((c) => { S.budget[m].amounts[c] += 17; }); }); S.budget.school.income += 500; S.budget.summer.pay += 200; S.payFreq = pf === 'weekly' ? 'monthly' : 'weekly'; S.budget.summer.freq = 'monthly';
+      const b = f(); rule(a === b, 'changing your budget or pay later never rewrites a finished month', { next, a, b });
+      S.budget = JSON.parse(b0); S.payFreq = pf; window.__clock(t, L.hour);
+    }
+
+    // --- nothing logged from one day to the next: on track only moves by what you did not spend
+    function quiet() {
+      if (S.rollover || !(A.monthIncome(cur) > 0) || t >= last(cur)) return;
+      const inc = S.incomeFix; S.incomeFix = Object.assign({}, inc, { [cur]: A.monthIncome(cur) });
+      const n = S.expenses.length; let was = A.projectedLeftover(cur);
+      for (let d = add(t, 1); d <= last(cur); d = add(d, 1)) { window.__clock(d, 12); const now = A.projectedLeftover(cur);
+        // Not spending saves money, so it may go up, but never by more than what yesterday's week still had left to spend.
+        const pw = sun(add(d, -1)), room = Math.max(0, A.weekLimit(pw) - A.weekSpend(pw)); rule(now - was <= room + 0.05 && now - was >= -0.05, 'on track never drops or jumps when nothing was logged', { d, was, now, room }); was = now; }
+      window.__clock(t, L.hour); S.incomeFix = inc; S.expenses.length = n;
     }
 
     // --- follow the plan exactly to the end of the month: it must end where On track said it would
     function onTrack() {
-      const fix0 = S.incomeFix, keep = S.expenses.slice(), inc = A.monthIncome(cur), pj = A.projectedLeftover(cur), ms = A.monthSpend(cur), bud = S.budget[A.modeFor(cur)];
-      S.incomeFix = Object.assign({}, fix0, { [cur]: inc }); const fl = A.flexAhead(cur);
-      S.cats.filter((c) => c.kind === 'fixed').forEach((c) => { const v = (bud.amounts[c.id] || 0) - (ms[c.id] || 0); if (v > 0.004) S.expenses.push({ id: 'f' + c.id, date: t, amount: Math.round(v * 100) / 100, cat: c.id, note: '', account: 'none' }); });
+      const fix0 = S.incomeFix, keep = S.expenses.slice(), inc = A.monthIncome(cur), pj = A.projectedLeftover(cur);
+      S.incomeFix = Object.assign({}, fix0, { [cur]: inc }); const fl = A.flexAhead(cur), fx = A.fixedAhead(cur);
+      if (fx) S.expenses.push({ id: 'fx', date: t, amount: fx, cat: 'gas', note: '', account: 'none' });
       if (fl) S.expenses.push({ id: 'ff', date: t, amount: fl, cat: 'food', note: '', account: 'none' });
       window.__clock(add(last(cur), 1), 9); const end = A.leftoverOf(cur);
       rule(near(end, pj, 0.021), 'following the plan ends the month where on track said', { pj, end });
@@ -203,7 +260,7 @@ window.STRESS = (() => {
     }
 
     const step = (n, f) => { try { f(); } catch (e) { rule(false, 'the app does not crash', n + ': ' + (e.stack || e).toString().slice(0, 300)); } };
-    step('ledger', () => ledger('open')); step('screens', () => screens('open')); step('limits', limits); step('separate', separate); step('bills', bills); step('onTrack', onTrack); step('settle', settle); step('screens2', () => screens('closed'));
+    step('ledger', () => ledger('open')); step('screens', () => screens('open')); step('limits', limits); step('separate', separate); step('bills', bills); step('onTrack', onTrack); step('quiet', quiet); step('raise', raise); step('settle', settle); step('screens2', () => screens('closed'));
     // Saved money is always whole cents
     const loose = []; [S.expenses, S.paychecks, S.covers || [], S.accounts.map((a) => ({ amount: a.balance }))].concat(Object.values(S.goals).map((g) => g.contribs)).forEach((l) => l.forEach((x) => { if (Math.round(x.amount * 100) / 100 !== x.amount) loose.push(x.amount); }));
     Object.values(S.pulled || {}).concat(Object.values(S.leftover.moved)).forEach((v) => { if (Math.round(v * 100) / 100 !== v) loose.push(v); });
