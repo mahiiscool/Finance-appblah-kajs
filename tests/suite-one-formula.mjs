@@ -11,7 +11,7 @@ const only = (what, re, allowed) => {
   console.log((bad.length ? 'FAIL ' : 'PASS ') + what); bad.forEach(([n, l]) => console.log(`     app.js:${n} ${l.trim().slice(0, 140)}`)); if (bad.length) fails++;
 };
 only('spending is only added up in spentIn', /sum\(S\.expenses\.filter\(\(e\) =>.*counted\(e\)/, ['const spentIn =', "e.cat === 'insurance' && counted(e)", "e.cat === 'mompay' && counted(e)"]);
-only('the bills budget is only added up in fixedPlan', /sum\(S\.cats\.filter\(\(c\) => c\.kind === 'fixed'\)/, ['const fixedPlan =', 'Math.max(0, (b.amounts[c.id] || 0) - (ms[c.id] || 0))']);
+only('the bills budget is only added up in fixedPlan', /sum\(S\.cats\.filter\(\(c\) => c\.kind === 'fixed'\)/, ['const fixedPlan =', 'Math.max(0, (b.amounts[c.id] || 0) - billsDone(']);
 only('what is left of a week only comes from weekLeft', /weekLimit\(\w+\) - weekSpend/, ['const weekLeft =']);
 only('what is left of a paycheck only comes from payLeft', /\.spent - \w+\.saved/, ['const payLeft =']);
 only('the average month budget is only for planning screens', /plannedSpend\(\)/, ['const plannedSpend =', 'sp = plannedSpend()']);

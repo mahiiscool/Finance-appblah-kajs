@@ -14,7 +14,7 @@ const N = +(process.env.STRESS_N || 1000), SEED = +(process.env.STRESS_SEED || 1
 // Same app code, with a window into it for the test and no lock screen. The real app.js is never changed.
 const BOOT = '  showLock();\n})();';
 const src = fs.readFileSync(APP, 'utf8'); if (!src.trimEnd().endsWith(BOOT)) throw new Error('The end of app.js changed, so update BOOT in suite-stress.mjs');
-const NAMES = ['closeOut', 'monthOver', 'leftoverOf', 'monthOut', 'monthIncome', 'monthSpend', 'monthPlan', 'typicalOf', 'modeFor', 'fwAt', 'leftToMove', 'projectedLeftover', 'savedThisYear', 'weekSpend', 'weekLimit', 'coverOf', 'coverIn', 'goalTotal', 'flexAhead', 'autoPayRun', 'autoDone', 'dataCheck', 'checkFor', 'actions', 'Home', 'WeekView', 'Goals', 'RecapView', 'TrendsView', 'affordHTML'];
+const NAMES = ['closeOut', 'monthOver', 'leftoverOf', 'monthOut', 'monthIncome', 'monthSpend', 'monthPlan', 'typicalOf', 'modeFor', 'fwAt', 'leftToMove', 'projectedLeftover', 'savedThisYear', 'weekSpend', 'weekLimit', 'coverOf', 'coverIn', 'goalTotal', 'flexAhead', 'fixedAhead', 'billPaid', 'billOff', 'keepMonth', 'autoPayRun', 'autoDone', 'dataCheck', 'checkFor', 'actions', 'Home', 'WeekView', 'Goals', 'RecapView', 'TrendsView', 'affordHTML'];
 const hook = `  window.confirm = () => true;
   window.__app = { get S() { return S; }, blank: blankState, load(s) { S = Object.assign(defaultState(), s); ui.mk = null; ui.rmk = null; ui.wOff = 0; startSession(); },
     noLimit: typeof noLimit === 'function' ? noLimit : () => false, MonthView(mk) { ui.mk = mk; return MonthView(); }, report(per, mk) { ui.rper = per; ui.rmk = mk; return report(); }, ${NAMES.join(', ')} };

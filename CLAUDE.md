@@ -31,3 +31,5 @@ When you add a feature or fix a bug, add checks for it to a `tests/suite-*.mjs` 
 * A purchase comes out of exactly one place, set by the Paid from choice (`src`). Never set two of paidFromSavings, fromTrip, fromFund, fromYearly, household on one purchase.
 * Amounts are stored rounded to whole cents with `C.round2`. `moneyTidy` cleans any that are not.
 * Check my numbers (`dataCheck`) lists anything impossible. When you add a new kind of money data, add a check for it there too.
+* A finished month uses the budget and pay it had (`budgetFor`, `freqFor`, `usualPay`, `fixedMonth`), saved in `S.monthNotes` by `keepMonth`. Never read `S.budget` directly for a past month.
+* A closed month can still change. What was moved is `leftover.moved`, what was pulled is `S.pulled`, and `closeOut` and `leftToMove` work out the difference every time, so never treat a moved month as finished for good.
