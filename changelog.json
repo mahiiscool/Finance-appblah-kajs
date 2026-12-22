@@ -1,5 +1,48 @@
 [
   {
+    "v": 72,
+    "date": "2026-12-22",
+    "title": "Bank imports and reports fixed",
+    "items": [
+      {
+        "type": "fix",
+        "text": "Bank imports now understand a lot more banks. Capital One files used to come in backwards, with every purchase marked as money coming in and refunds left out."
+      },
+      {
+        "type": "fix",
+        "text": "Importing from checking no longer counts paying off a credit card, or moving money to savings, as spending. Those start unchecked."
+      },
+      {
+        "type": "fix",
+        "text": "Picking a card on the import screen now sticks. Before, ticking any purchase switched it back to the last card you used."
+      },
+      {
+        "type": "fix",
+        "text": "If you buy two things for the same price, importing no longer calls both of them duplicates when you only logged one."
+      },
+      {
+        "type": "fix",
+        "text": "Dates in a bank file that cannot be read now use today and say so. Before, a date like 25/12 was saved as a day that does not exist."
+      },
+      {
+        "type": "fix",
+        "text": "Deleting a bill and adding it again in the same month no longer counts it twice. Same if you start over with a blank budget."
+      },
+      {
+        "type": "fix",
+        "text": "Reports for a week or month that is still going now compare it with the same days of the last one. Before, it always looked like you were spending less."
+      },
+      {
+        "type": "fix",
+        "text": "Refunds in a report now say back, so they do not look like purchases."
+      },
+      {
+        "type": "fix",
+        "text": "Typing an amount with a comma, like 12,50, now means 12.50 and not 1250."
+      }
+    ]
+  },
+  {
     "v": 71,
     "date": "2026-12-22",
     "title": "Another big round of bug fixes",

@@ -1,4 +1,4 @@
-const CACHE = 'money-v71';
+const CACHE = 'money-v72';
 const ASSETS = ['./', 'index.html', 'styles.css', 'core.js', 'vault.js', 'app.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'changelog.json'];
 // The newest files come from the internet first. A connection that never answers must not keep the app from opening, so after
 // this long the copy saved on the phone is used, and the rest of the files come from there too so versions do not mix.

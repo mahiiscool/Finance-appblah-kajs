@@ -684,8 +684,12 @@
     return byCat.length === 1 ? byCat[0] : null;
   }
   // A charge already logged or imported that is really this bill, so checking the bill off does not count it twice.
+  // A bill you deleted and added again already has its payment for the month, so that one counts too, even at another amount.
   function chargeFor(b, mk) {
-    const c = C.cents(b.amount), words = billWords(b);
+    const c = C.cents(b.amount), words = billWords(b), name = String(b.name || '').trim().toLowerCase();
+    const old = S.expenses.filter((e) => e.billId && e.amount > 0 && counted(e) && billMk(e) === mk && !S.bills.some((x) => x.id === e.billId));
+    const back = old.find((e) => name && String(e.note || '').trim().toLowerCase() === name) || old.find((e) => e.cat === b.cat && C.cents(e.amount) === c);
+    if (back) return back;
     const list = S.expenses.filter((e) => !e.billId && e.amount > 0 && counted(e) && C.monthKey(e.date) === mk && C.cents(e.amount) === c);
     return list.find((e) => words.some((w) => String(e.note || '').toLowerCase().includes(w))) || list.find((e) => e.cat === b.cat) || null;
   }
@@ -1218,7 +1222,7 @@
     const q = (ui.hq || '').trim().toLowerCase(), cat = ui.hcat || '', rng = ui.hrng || 'all', t = C.today();
     const since = rng === 'm' ? C.monthKey(t) + '-01' : rng === '30' ? C.addDays(t, -29) : rng === '90' ? C.addDays(t, -89) : rng === 'y' ? t.slice(0, 4) + '-01-01' : rng === 'custom' ? ui.hfrom || '' : '';
     const until = rng === 'custom' ? ui.hto || '' : '';
-    const isAmt = /^\$?\d+(\.\d{1,2})?$/.test(q), qn = C.num(q);
+    const isAmt = /^\$?\d[\d,]*(\.\d{1,2})?$/.test(q), qn = C.num(q);
     const lo = String(ui.hmin || '').trim() === '' ? null : C.num(ui.hmin), hi = String(ui.hmax || '').trim() === '' ? null : C.num(ui.hmax);
     const sort = ui.hsort || 'new';
     const cmp = sort === 'old' ? (a, c) => (a.date < c.date ? -1 : a.date > c.date ? 1 : 0) : sort === 'big' ? (a, c) => Math.abs(c.amount) - Math.abs(a.amount) : sort === 'small' ? (a, c) => Math.abs(a.amount) - Math.abs(c.amount) : (a, c) => (a.date < c.date ? 1 : a.date > c.date ? -1 : 0);
@@ -1315,7 +1319,7 @@
     return h;
   }
   function goalCard(k, inner) {
-    return card(S.goals[k].name, inner + `<div class="btns"><button class="btn small" data-act="contrib" data-k="${k}">Add</button><button class="btn small" data-act="goalHist" data-k="${k}">History</button><button class="btn small" data-act="goalEdit" data-k="${k}">Edit</button></div>`);
+    return card(esc(S.goals[k].name), inner + `<div class="btns"><button class="btn small" data-act="contrib" data-k="${k}">Add</button><button class="btn small" data-act="goalHist" data-k="${k}">History</button><button class="btn small" data-act="goalEdit" data-k="${k}">Edit</button></div>`);
   }
 
   // ---------- MORE ----------
@@ -1362,7 +1366,7 @@
     ['Paid from', 'Every purchase comes out of one place. Open More options when you log it and pick Paid from: My budget is the normal way. Savings is for a one time thing. Trip fund shows up once you have put money in it. Household is ignored. Only one can be picked, so a purchase is never taken out of two places.', []],
     ['Trackers: IOUs and time off', 'Turn on Trackers in Settings, Extras to get a tab for notes. IOUs is a list of who owes you and who you owe, with payments, Settle, and Forgive. Time off is a list of months you expect less pay. Nothing on this tab changes your budget, your savings, or what to pull. If you pay for a friend, log the purchase like normal, so it counts as your spending, and add an IOU to remember it. When they pay you back, you can log that money as a refund if you want it back in your week.', [['Open Trackers', 'tab', { t: 'ious' }]]],
     ['Savings goals', 'The Goals tab has your savings goals, like a trip fund. Once your trip fund has money in it, More options on a purchase lets you set Paid from to it, so it does not come out of your weekly money.', [['Open Goals', 'tab', { t: 'goals' }]]],
-    ['Your bank statement', 'You can import transactions from your bank as a CSV file, or a screenshot. The app sorts them, skips duplicates, and lists money coming in unchecked so you only tick real refunds.', [['Import', 'openMore', { v: 'import' }]]],
+    ['Your bank statement', 'You can import transactions from your bank as a CSV file, or a screenshot. The app works out how your bank lays out its file, sorts the purchases, skips duplicates, and lists money coming in unchecked so you only tick real refunds. Paying off a card or moving money to savings starts unchecked too, because it is not spending.', [['Import', 'openMore', { v: 'import' }]]],
     ['Change your numbers', 'To go through setup again, tap Run setup again at the bottom of More and pick Keep my numbers. Your income, weekly money, and bills are all in More, Budget and income. Plan check at the top shows if the plan works. A new weekly amount starts this week, and past weeks keep what they had.', [['Budget and income', 'openMore', { v: 'budgetEdit' }]]],
     ['Updates', 'The app looks for a new version by itself whenever you open it. When one is ready, it asks if you want to update. Tap Update, or Not now to wait. Your data is not touched. You can also check by hand in Settings.', [['Open Settings', 'settings', {}]]],
     ['Customize Home', 'Tap Customize this screen at the bottom of Home, or open it from More or Settings. Use the check box to show or hide a card, and Up and Down to move it. Put it back to the default order any time. It is saved in your backup.', [['Customize Home', 'openMore', { v: 'homeEdit' }]]],
@@ -1642,7 +1646,7 @@
     if (!r.all.length) return h + card('', `<p class="muted">Nothing was logged this ${unit}.</p>`) + trend;
 
     const diff = C.round2(r.cmpTot - r.cmpPrev), pct = r.cmpPrev ? Math.round(Math.abs(diff) / r.cmpPrev * 100) : 0, nbw = r.billsIn ? ', not counting bills' : '';
-    const cmp = !r.prevTot ? `Nothing was logged the ${unit} before.` : r.prevPartial ? 'Last month was only partly tracked, so there is nothing fair to compare yet.' : !r.cmpPrev ? `Only bills were logged the ${unit} before.` : Math.abs(diff) < 0.005 ? `Same as last ${unit}${nbw}.` : `${fm(diff)} ${diff > 0 ? 'more' : 'less'} than last ${unit}${nbw} (${pct}%).`;
+    const cmp = !r.prevTot ? `Nothing was logged the ${unit} before.` : r.prevPartial ? 'Last month was only partly tracked, so there is nothing fair to compare yet.' : !r.cmpPrev ? (r.going ? `Nothing${r.billsIn ? ' but bills' : ''} was logged by this day last ${unit}.` : `Only bills were logged the ${unit} before.`) : (Math.abs(diff) < 0.005 ? `Same as last ${unit}${nbw}` : `${fm(diff)} ${diff > 0 ? 'more' : 'less'} than last ${unit}${nbw} (${pct}%)`) + (r.going ? ', up to the same day.' : '.');
     h += card('Total spent', `<p class="big">${fm(r.tot)}${r.plan ? ` <span class="muted med">of ${fm(r.plan)}</span>` : ''}</p>${r.plan ? bar(r.tot / r.plan, C.status(r.tot / r.plan)) : ''}<p class="${r.prevPartial ? 'muted' : diff > 0 && r.cmpPrev ? 'r' : diff < 0 && r.cmpPrev ? 'g' : 'muted'}">${cmp}</p>` +
       `<div class="row item"><span>Purchases</span><b>${r.list.filter((e) => e.amount > 0).length}</b></div>${r.refunds ? `<div class="row item"><span>Refunds</span><b class="g">${fm(r.refunds)} back</b></div>` : ''}<div class="row item"><span>Average per day</span><b>${fm(r.tot / r.days)}</b></div>` +
       (r.big ? `<div class="row item"><span>Biggest: ${esc(r.big.note || catName(r.big.cat))}</span><b>${fm(r.big.amount)}</b></div>` : ''));
@@ -1666,7 +1670,7 @@
 
     if (r.top.length) h += card('Where it went', r.top.map((g) => `<div class="row item"><span>${esc(g.n)} <span class="muted small">${g.c}x</span></span><b>${fmBack(g.v)}</b></div>`).join(''));
     const accts = Object.keys(r.byAcct);
-    if (accts.length > 1 || (accts.length && S.accounts.length > 1)) h += card('By account', accts.map((k) => `<div class="row item"><span>${esc(k)}</span><b>${fm(r.byAcct[k])}</b></div>`).join(''));
+    if (accts.length > 1 || (accts.length && S.accounts.length > 1)) h += card('By account', accts.map((k) => `<div class="row item"><span>${esc(k)}</span><b>${fmBack(r.byAcct[k])}</b></div>`).join(''));
 
     const ex = [['Trip, paid from the trip fund', r.trip], ['Yearly costs, from what you set aside', r.yr], ['Insurance bill, paid from the fund', r.fund], ['Paid from savings', r.fromSav], ['Bought for others', r.others], ['Household bills', r.hh]].filter((x) => x[1] > 0);
     if (ex.length) h += card('Not counted in your budget', ex.map((x) => `<div class="row item"><span>${x[0]}</span><b>${fm(x[1])}</b></div>`).join(''));
@@ -1674,7 +1678,7 @@
     const sv = [['Paychecks', r.paid], ['Saved toward goals', r.saved]].filter((x) => x[1] > 0);
     if (sv.length || !isW) h += card('Money in', (sv.map((x) => `<div class="row item"><span>${x[0]}</span><b class="g">${fm(x[1])}</b></div>`).join('') || '<p class="muted">No paychecks or savings logged.</p>') + (!isW && plannedSavings() ? `<p class="muted small mt8">Savings plan this month: ${fm(plannedSavings())}. ${r.saved >= plannedSavings() ? 'You hit it.' : fm(plannedSavings() - r.saved) + ' short.'}</p>` : ''));
 
-    h += card('Everything logged', `<details class="rlist"><summary>Show all ${r.all.length} entries</summary>${r.all.slice().sort((a, c) => (c.date + c.id).localeCompare(a.date + a.id)).map((e) => `<div class="row item"><span>${C.shortDate(e.date)} · ${esc(e.note || catName(e.cat))}${counted(e) ? '' : ' <span class="muted small">not counted</span>'}</span><b>${fm(e.amount)}</b></div>`).join('')}</details>`);
+    h += card('Everything logged', `<details class="rlist"><summary>Show all ${r.all.length} entries</summary>${r.all.slice().sort((a, c) => (c.date + c.id).localeCompare(a.date + a.id)).map((e) => `<div class="row item"><span>${C.shortDate(e.date)} · ${esc(e.note || catName(e.cat))}${counted(e) ? '' : ' <span class="muted small">not counted</span>'}</span><b>${fmBack(e.amount)}</b></div>`).join('')}</details>`);
     h += `<div class="btns"><button class="btn" data-act="shareReport">Share summary</button><button class="btn" data-act="csvReport">Save as CSV</button></div>`;
     return h;
   }
@@ -1701,6 +1705,8 @@
     const tot = spentIn(from, to);
     const prevList = S.expenses.filter((e) => counted(e) && e.date >= pFrom && e.date <= pTo);
     const prevTot = spentIn(pFrom, pTo);
+    // A week or month that is still going is only compared with the same days of the one before, or it always looks like you spent less.
+    const going = from <= t && to > t, cut = going ? C.addDays(pFrom, C.daysBetween(from, t)) : pTo, pEnd = cut < pTo ? cut : pTo;
     // Week to week, bills are left out of the comparison: most come out on the 1st, so the week with the 1st would always look huge.
     const nb = (l) => C.round2(sum(l.filter((e) => !e.billId), (e) => e.amount)), billsIn = per === 'week' && (list.some((e) => e.billId) || prevList.some((e) => e.billId));
     const byCat = {}, byAcct = {}, groups = {};
@@ -1718,7 +1724,7 @@
     const s = (f) => C.round2(sum(all.filter(f), (e) => e.amount));
     const paid = sum((S.paychecks || []).filter((x) => inR(x.date)), (x) => x.amount);
     return {
-      per, from, to, title, all, list, tot, prevTot, billsIn, cmpTot: billsIn ? nb(list) : tot, cmpPrev: billsIn ? nb(prevList) : prevTot, byCat, byAcct, buckets, days, saved, paid,
+      per, from, to, title, all, list, tot, prevTot, billsIn, cmpTot: billsIn ? nb(list) : tot, cmpPrev: billsIn ? nb(prevList.filter((e) => e.date <= pEnd)) : spentIn(pFrom, pEnd), going, byCat, byAcct, buckets, days, saved, paid,
       future: to >= t, prevPartial: per === 'month' && prevTot > 0 && C.monthKey(pFrom) < firstFullMonth(),
       plan: per === 'week' ? 0 : monthBudget(C.monthKey(from)),
       refunds: C.round2(-sum(list.filter((e) => e.amount < 0), (e) => e.amount)),
@@ -1897,51 +1903,58 @@
     if (im.busy) return h + card('Working', `<p class="med">${esc(im.busy)}</p><p class="muted">This happens on your device.</p>`);
     if (im.step === 'map') {
       const opts = (sel) => im.header.map((c, i) => `<option value="${i}" ${sel === i ? 'selected' : ''}>${esc(c || 'Column ' + (i + 1))}</option>`).join('');
-      h += card('Map the columns', `<form data-form="csvmap"><label class="f">Date</label><select name="date">${opts(im.guess.date)}</select><label class="f">Description or merchant</label><select name="desc">${opts(im.guess.desc)}</select><label class="f">Amount</label><select name="amount">${opts(im.guess.amount)}</select><label class="f">Spending shows as</label><select name="sign"><option value="neg">Negative numbers</option><option value="pos" ${im.guess.sign === 'pos' ? 'selected' : ''}>Positive numbers</option></select><div class="btns"><button class="btn primary" type="submit">Continue</button></div></form>`);
+      h += card('Map the columns', `<form data-form="csvmap"><label class="f">Date</label><select name="date">${opts(im.guess.date)}</select><label class="f">Description or merchant</label><select name="desc">${opts(im.guess.desc)}</select><label class="f">Amount</label><select name="amount">${opts(im.guess.amount)}</select><label class="f">Spending shows as</label><select name="sign"><option value="neg">Negative numbers</option><option value="pos" ${im.guess.sign === 'pos' ? 'selected' : ''}>Positive numbers</option>${im.guess.type >= 0 ? `<option value="type" ${im.guess.sign === 'type' ? 'selected' : ''}>The word Debit</option>` : ''}</select><label class="f">Money coming in, if it has its own column</label><select name="credit"><option value="-1">It does not</option>${opts(im.guess.credit)}</select><div class="btns"><button class="btn primary" type="submit">Continue</button></div></form>`);
       return h + `<button class="btn" data-act="impCancel">Cancel</button>`;
     }
     // review
     const n = im.items.filter((x) => x.on).length;
-    h += card('Review', `<p class="muted">${im.items.length} found${im.skipped ? ', including ' + im.skipped + ' with money coming in. Those are unchecked. Only check the ones that are refunds or returns' : ''}. Fix amounts and categories, then save.</p><label class="f">Account</label><select id="impacct">${S.accounts.map((a) => `<option value="${a.id}" ${a.id === S.lastAccount ? 'selected' : ''}>${esc(a.name)}${a.last4 ? ' ' + esc(a.last4) : ''}</option>`).join('')}</select>` +
-      im.items.map((x, i) => `<div class="rev"><label class="check"><input type="checkbox" data-ri="${i}" data-f="on" ${x.on ? 'checked' : ''}><span class="t">${C.shortDate(x.date)}</span>${x.refund ? '<span class="pill g">Money in</span>' : ''}${x.dup ? '<span class="pill y">Possible duplicate</span>' : ''}</label><input type="text" data-ri="${i}" data-f="desc" value="${esc(x.desc)}"><div class="two"><input type="text" inputmode="decimal" data-ri="${i}" data-f="amount" value="${x.amount.toFixed(2)}"><select data-ri="${i}" data-f="cat">${catOpts(x.cat)}</select></div></div>`).join(''));
+    h += card('Review', `<p class="muted">${im.items.length} found${im.skipped ? ', including ' + im.skipped + ' with money coming in. Those are unchecked. Only check the ones that are refunds or returns' : ''}.${im.items.some((x) => x.xfer) ? ' Card payments and transfers are unchecked too, because they are not spending.' : ''}${im.noDate ? ' ' + im.noDate + ' had no date the app could read, so ' + (im.noDate === 1 ? 'it uses' : 'they use') + ' today.' : ''} Fix amounts and categories, then save.</p><label class="f">Account</label><select id="impacct">${S.accounts.map((a) => `<option value="${a.id}" ${a.id === (im.acct || S.lastAccount) ? 'selected' : ''}>${esc(a.name)}${a.last4 ? ' ' + esc(a.last4) : ''}</option>`).join('')}</select>` +
+      im.items.map((x, i) => `<div class="rev"><label class="check"><input type="checkbox" data-ri="${i}" data-f="on" ${x.on ? 'checked' : ''}><span class="t">${C.shortDate(x.date)}</span>${x.refund ? '<span class="pill g">Money in</span>' : ''}${x.xfer ? '<span class="pill">Payment or transfer</span>' : ''}${x.noDate ? '<span class="pill y">No date</span>' : ''}${x.dup ? '<span class="pill y">Possible duplicate</span>' : ''}</label><input type="text" data-ri="${i}" data-f="desc" value="${esc(x.desc)}"><div class="two"><input type="text" inputmode="decimal" data-ri="${i}" data-f="amount" value="${x.amount.toFixed(2)}"><select data-ri="${i}" data-f="cat">${catOpts(x.cat)}</select></div></div>`).join(''));
     h += `<div class="btns"><button class="btn" data-act="impCancel">Cancel</button><button class="btn primary" data-act="impSave">Save ${n}</button></div>`;
     return h;
   }
 
   // Possible duplicate: same amount logged within 3 days (banks post a few days late), or a bill you checked off the same month.
+  // One logged purchase only explains one row, so two coffees at the same price are not both called duplicates.
   function buildItems(rows) {
-    const keys = new Set();
+    const keys = new Set(), used = new Set();
     return rows.map((r) => {
       const amt = r.refund ? -r.amount : r.amount, k = C.dupKey(r.date, amt), c = C.cents(amt);
-      const near = S.expenses.some((e) => C.cents(e.amount) === c && (e.source === 'bill' ? C.monthKey(e.date) === C.monthKey(r.date) : Math.abs(C.daysBetween(e.date, r.date)) <= 3));
-      const dup = near || keys.has(k); keys.add(k);
-      return Object.assign({}, r, { dup, on: !dup && !r.refund });
+      const near = S.expenses.filter((e) => !used.has(e.id) && C.cents(e.amount) === c && (e.source === 'bill' ? C.monthKey(e.date) === C.monthKey(r.date) : Math.abs(C.daysBetween(e.date, r.date)) <= 3))
+        .sort((x, y) => Math.abs(C.daysBetween(x.date, r.date)) - Math.abs(C.daysBetween(y.date, r.date)))[0];
+      if (near) used.add(near.id);
+      const dup = !!near || keys.has(k); if (!near) keys.add(k);
+      return Object.assign({}, r, { dup, on: !dup && !r.refund && !r.xfer });
     });
   }
 
   async function handleCsv(file) {
     const rows = C.parseCSV(await file.text());
     if (rows.length < 2) { toast('That file looks empty'); return; }
-    const header = rows[0].map((x) => x.trim()), sig = header.join('|');
-    const low = header.map((x) => x.toLowerCase());
-    const find = (re) => { const i = low.findIndex((x) => re.test(x)); return i < 0 ? 0 : i; };
-    const guess = { date: find(/date/), desc: find(/desc|merchant|name|payee|memo/), amount: find(/amount|debit|value/), sign: 'neg' };
-    if (S.csvMap && S.csvMap.sig === sig) { ui.imp = { kind: 'csv', rows, header, map: S.csvMap }; csvToReview(); }
-    else ui.imp = { kind: 'csv', rows, header, guess, step: 'map', sig };
+    const shape = C.csvShape(rows), header = shape.header, sig = /^Column 1\b/.test(header[0]) ? 'none' + header.length : header.join('|'), guess = shape.guess;
+    ui.imp = { kind: 'csv', rows: shape.body, header, sig, guess };
+    if (S.csvMap && S.csvMap.sig === sig) {
+      // Saved before the app knew about banks with a Debit column. Those were read backwards, so go by the new guess.
+      const m = ui.imp.map = Object.assign({ credit: -1, type: -1 }, S.csvMap);
+      if (S.csvMap.credit === undefined && m.amount === guess.amount && (guess.credit >= 0 || guess.type >= 0)) Object.assign(m, { sign: guess.sign, credit: guess.credit, type: guess.type });
+      csvToReview();
+    } else ui.imp.step = 'map';
     render();
   }
   function csvToReview() {
-    const im = ui.imp, m = im.map || S.csvMap; let skipped = 0; const out = [];
-    im.rows.slice(1).forEach((r) => {
-      const amt = C.parseAmount(r[m.amount]); if (isNaN(amt)) return;
+    const im = ui.imp, m = im.map || S.csvMap; let skipped = 0, noDate = 0; const out = [];
+    im.rows.forEach((r) => {
+      let amt = C.parseAmount(r[m.amount]), spending = m.sign === 'type' ? !/^(credit|cr)$/i.test(String(r[m.type] || '').trim()) : m.sign === 'neg' ? amt < 0 : amt > 0;
+      // Some banks, like Capital One, put money coming in (refunds and payments) in a column of its own.
+      if (!amt && m.credit >= 0) { amt = C.parseAmount(r[m.credit]); spending = false; }
       if (!amt) return;
-      const spending = m.sign === 'neg' ? amt < 0 : amt > 0;
-      const raw = String(r[m.desc] || ''), desc = C.cleanMerchant(raw) || raw.trim();
+      const raw = String(r[m.desc] || ''), desc = C.cleanMerchant(raw) || raw.trim(), date = C.parseDate(r[m.date], '');
       // Money coming in is listed unchecked. Most of it is paychecks or card payments, so only refunds should be checked.
       if (!spending) skipped++;
-      out.push({ date: C.parseDate(r[m.date]), desc, amount: Math.abs(amt), cat: C.categorize(raw, S.rules), refund: !spending });
+      if (!date) noDate++;
+      out.push({ date: date || C.today(), noDate: !date, xfer: spending && C.isTransfer(raw), desc, amount: Math.abs(amt), cat: C.categorize(raw, S.rules), refund: !spending });
     });
-    im.items = buildItems(out); im.skipped = skipped; im.step = 'review';
+    im.items = buildItems(out); im.skipped = skipped; im.noDate = noDate; im.step = 'review';
   }
 
   async function loadTesseract() {
@@ -2281,7 +2294,7 @@
     },
     csvmap(fd) {
       const im = ui.imp;
-      im.map = { sig: im.sig, date: +fd.get('date'), desc: +fd.get('desc'), amount: +fd.get('amount'), sign: fd.get('sign') };
+      im.map = { sig: im.sig, date: +fd.get('date'), desc: +fd.get('desc'), amount: +fd.get('amount'), sign: fd.get('sign'), credit: +fd.get('credit'), type: im.guess.type };
       S.csvMap = im.map; save(); csvToReview(); render();
     },
     afford(fd, form) { /* live only */ },
@@ -2388,6 +2401,8 @@
     },
     async restore(fd) {
       try {
+        // Anything still waiting to be saved goes first, so it can never land on top of the backup.
+        await flush();
         S = Object.assign(defaultState(), await V.importBackup(ui.pendingBackup, fd.get('p') || ''));
         setPinHint(!V.isAuto() && /^\d{6}$/.test(fd.get('p') || ''));
         ui.pendingBackup = null; closeSheet(); startSession(); toast('Backup restored');
@@ -2698,7 +2713,7 @@
           const hit = e.billId === b.id && billMk(e) === mk; if (!hit) return true;
           // A bank charge that was matched to this bill stays. It just stops being the bill.
           if (e.source !== 'bill') { delete e.billId; delete e.autoMk; if (e.billCatWas) { e.cat = e.billCatWas; delete e.billCatWas; e.takeout = e.cat === 'food' && !e.household; } return true; }
-          revertBal(e); return false;
+          revertBal(e); if (e.receipt) V.delFile(e.id); return false;
         });
         // The bank charge it was matched to is still this type, so it still pays the bill.
         if (billPaid(b, mk)) { if (S.autoSkip) delete S.autoSkip[autoKey(b.id, mk)]; msg = byHand(); }
@@ -2834,7 +2849,9 @@
   document.addEventListener('submit', (ev) => {
     const f = ev.target.closest('form[data-form]'); if (!f) return;
     ev.preventDefault();
-    const fn = forms[f.dataset.form]; if (fn) { const fd = new FormData(f); if (ev.submitter && ev.submitter.name) fd.set(ev.submitter.name, ev.submitter.value); fn(fd, f); }
+    const fn = forms[f.dataset.form]; if (fn && !f.dataset.busy) { const fd = new FormData(f); if (ev.submitter && ev.submitter.name) fd.set(ev.submitter.name, ev.submitter.value); const p = fn(fd, f);
+      // PIN and backup forms take a moment. A second tap must not start a second one in the middle of it.
+      if (p && p.finally) { f.dataset.busy = '1'; p.finally(() => { delete f.dataset.busy; }).catch(() => {}); } }
   });
   document.addEventListener('input', (ev) => {
     const f = ev.target.closest('form[data-live=afford]');
@@ -2883,6 +2900,7 @@
       if (f === 'on') render(); else if (f === 'amount') setTimeout(renderWhenIdle, 0);
       return;
     }
+    if (el.id === 'impacct' && ui.imp) { ui.imp.acct = el.value; return; }
     if (el.id === 'hrng') { ui.hrng = el.value; ui.hist = 40; render(); return; }
     if (el.id === 'hcat' || el.id === 'hsort' || el.id === 'hfrom' || el.id === 'hto') { ui[el.id] = el.value; ui.hist = 40; $('#histlist').innerHTML = histListHTML(); return; }
     if (el.id === 'tcat') { ui.tcat = el.value; render(); return; }
