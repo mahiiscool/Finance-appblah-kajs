@@ -32,7 +32,8 @@
 
   Core.num = (v) => {
     if (typeof v === 'number') return isFinite(v) ? v : 0;
-    const s = String(v == null ? '' : v).replace(/[$,\s]/g, '');
+    // A comma followed by 1 or 2 digits at the end is a decimal point, like 12,50. Any other comma just groups thousands.
+    const s = String(v == null ? '' : v).replace(/[$\s]/g, '').replace(/^(-?\d+),(\d{1,2})$/, '$1.$2').replace(/,/g, '');
     const n = parseFloat(s);
     return isFinite(n) ? n : 0;
   };
@@ -70,7 +71,7 @@
     if (!s) return NaN;
     let neg = false;
     if (/^\(.*\)$/.test(s)) { neg = true; s = s.slice(1, -1); }
-    if (/^[-\u2212]/.test(s) || /[-\u2212]$/.test(s)) neg = true;
+    if (/^[$\s]*[-\u2212]/.test(s) || /[-\u2212]$/.test(s)) neg = true;
     s = s.replace(/[^0-9.]/g, '');
     const n = parseFloat(s);
     if (!isFinite(n)) return NaN;
@@ -84,26 +85,60 @@
     if (y + '-' + pad(mo) + '-' + pad(d) > Core.addDays(Core.today(), 1)) y--;
     return y + '-' + pad(mo) + '-' + pad(d);
   };
+  // True for a day that is really on the calendar.
+  const realDay = (y, mo, d) => mo >= 1 && mo <= 12 && d >= 1 && d <= new Date(y, mo, 0).getDate();
+  // A date that cannot be read, or that does not exist, gives the fallback (today when there is none).
   Core.parseDate = (str, fallback) => {
-    const s = String(str || '').trim();
+    const s = String(str || '').trim(), none = fallback === undefined ? Core.today() : fallback;
+    const make = (y, mo, d) => (realDay(y, mo, d) ? y + '-' + pad(mo) + '-' + pad(d) : none);
     let m = s.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})/);
-    if (m) return m[1] + '-' + pad(+m[2]) + '-' + pad(+m[3]);
+    if (m) return make(+m[1], +m[2], +m[3]);
     m = s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})/);
-    if (m) { let y = +m[3]; if (y < 100) y += 2000; return y + '-' + pad(+m[1]) + '-' + pad(+m[2]); }
+    if (m) { let y = +m[3]; if (y < 100) y += 2000; return +m[1] > 12 ? make(y, +m[2], +m[1]) : make(y, +m[1], +m[2]); }
     m = s.match(/^(\d{1,2})[\/-](\d{1,2})(?:\s|$)/);
     if (m && +m[1] >= 1 && +m[1] <= 12 && +m[2] >= 1 && +m[2] <= 31) return Core.noYear(+m[1], +m[2]);
     m = s.match(/^([a-z]{3})[a-z]*\.?\s+(\d{1,2})(?:,?\s+(\d{4}))?\b/i);
     if (m && MONTHS.includes(m[1].toLowerCase()) && +m[2] >= 1 && +m[2] <= 31) {
       const mo = MONTHS.indexOf(m[1].toLowerCase()) + 1;
-      return m[3] ? m[3] + '-' + pad(mo) + '-' + pad(+m[2]) : Core.noYear(mo, +m[2]);
+      return m[3] ? make(+m[3], mo, +m[2]) : Core.noYear(mo, +m[2]);
     }
     const d = new Date(s);
     if (!isNaN(d.getTime())) return /\d{4}/.test(s) ? Core.ymd(d) : Core.noYear(d.getMonth() + 1, d.getDate());
-    return fallback || Core.today();
+    return none;
   };
 
+  // Works out how a bank's file is laid out: which row has the column names (some banks put a summary first, some have no names
+  // at all), which columns to use, and how spending is shown. Every bank does it differently.
+  Core.csvShape = (rows) => {
+    const cell = (x) => String(x == null ? '' : x).trim(), money = /amount|debit|withdraw|charge|value/i;
+    let at = rows.slice(0, 15).findIndex((r) => r.some((x) => /date/i.test(x)) && r.some((x) => money.test(x)));
+    const isDate = (x) => /^\d{1,4}[\/-]\d{1,2}[\/-]\d{1,4}/.test(cell(x)), isAmt = (x) => /^[-+($\u2212]*[\d,]*\d(\.\d+)?\)?$/.test(cell(x).replace(/\s/g, ''));
+    let header, body, g;
+    const first = rows[0] || [];
+    if (at < 0 && first.some(isDate) && first.some(isAmt)) {
+      // No column names. The amount is the first number, and the name is the longest text.
+      header = first.map((x, i) => 'Column ' + (i + 1) + (cell(x) ? ', like ' + cell(x).slice(0, 24) : '')); body = rows;
+      const words = first.map((x) => (isDate(x) || isAmt(x) ? 0 : cell(x).length));
+      g = { date: first.findIndex(isDate), amount: first.findIndex((x) => !isDate(x) && isAmt(x)), desc: Math.max(0, words.indexOf(Math.max(...words))), credit: -1, type: -1 };
+    } else {
+      at = Math.max(0, at); header = (rows[at] || []).map(cell); body = rows.slice(at + 1);
+      const find = (...res) => { for (const re of res) { const i = header.findIndex((x) => re.test(x)); if (i >= 0) return i; } return -1; };
+      g = { date: Math.max(0, find(/trans.*date/i, /date/i)), desc: Math.max(0, find(/desc|merchant|payee/i, /name|memo|details/i)), amount: Math.max(0, find(/amount|value/i, /debit|withdraw/i, /charge/i)), credit: -1, type: -1 };
+      if (/debit|withdraw/i.test(header[g.amount] || '')) g.credit = header.findIndex((x, i) => i !== g.amount && /credit|deposit/i.test(x) && !/date|limit/i.test(x));
+      const ty = header.findIndex((x) => /type|debit.?credit|credit.?debit/i.test(x));
+      if (ty >= 0 && ty !== g.amount && body.some((r) => /^(debit|dr)$/i.test(cell(r[ty]))) && body.some((r) => /^(credit|cr)$/i.test(cell(r[ty])))) g.type = ty;
+    }
+    const amts = body.map((r) => Core.parseAmount(r[g.amount])).filter((n) => n), out = amts.filter((n) => n < 0).length;
+    // A file has far more purchases than payments, so the side with more rows is the spending.
+    g.sign = g.type >= 0 && !out ? 'type' : out * 2 >= amts.length && out ? 'neg' : 'pos';
+    if (g.credit >= 0) g.sign = out ? 'neg' : 'pos';
+    return { header, body, guess: g };
+  };
+  // Paying off a card or moving money between your own accounts is not spending. What you bought on the card already is.
+  Core.isTransfer = (s) => /\b(credit c(ar|r)d|card|capital one|chase|amex|american express|discover|citi|apple ?card|barclay\w*|synchrony|bank ?card)\b.*\b(payment|pymt|pmt|autopay|auto ?pay|epay|e-payment)\b|\b(payment|pymt|pmt)\b.*\b(credit c(ar|r)d|thank you)\b|\b(transfer|xfer)\b.*\b(to|from|savings|checking|share)\b/i.test(String(s || ''));
+
   Core.cleanMerchant = (s) =>
-    String(s || '').replace(/\s+/g, ' ').replace(/\b(pos|purchase|debit|card|ach|web id|#)\b.*$/i, '').trim().slice(0, 60);
+    String(s || '').replace(/\s+/g, ' ').replace(/^\s*(?:recurring )?(?:debit card purchase|card purchase|pos (?:debit|purchase)|purchase authorized on \d+\/\d+|withdrawal from|deposit from)\s*[-:]?\s*/i, '').replace(/\b(pos|purchase|debit|card|ach|web id|#)\b.*$/i, '').trim().slice(0, 60);
 
   Core.categorize = (desc, rules) => {
     const d = String(desc || '').toLowerCase();
