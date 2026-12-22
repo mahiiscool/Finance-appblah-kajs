@@ -197,6 +197,31 @@ window.STRESS = (() => {
       const old = JSON.parse(keep); S.ious = old[0]; S.timeOff = old[1];
     }
 
+    // --- yearly costs: the money is always in exactly one place. Savings plus what is set aside only goes down by what you paid.
+    function yearly() {
+      const fd = (o) => ({ get: (k) => (o[k] === undefined ? null : o[k]) }), pots = () => A.goalTotal('gen') + S.yearly.reduce((a, y) => a + A.yrBal(y), 0);
+      const asks = () => JSON.stringify(months.map((m) => { const c = A.closeOut(m); return [c.still, c.pull, A.leftToMove(m), cts(c.moved + c.yrm)]; })), keep = JSON.stringify([S.yearly, S.goals, S.expenses, S.lastAccount]), acct = JSON.stringify(S.accounts);
+      const seen = new Set(S.yearly.map((y) => y.id)); A.forms.yearly(fd({ name: 'Plates', amount: String(cash(30, 300)), due: add(t, int(-20, 200)), start: odds(0.3) ? String(cash(1, 80)) : '', repeat: odds(0.7) ? 'on' : null }));
+      const y = S.yearly.find((x) => !seen.has(x.id));
+      if (odds(0.7)) A.forms.yrSave(fd({ id: y.id, amount: String(cash(1, 120)), date: add(t, -int(0, 60)) }));
+      if (A.yrBal(y) > 1 && odds(0.4)) A.forms.yrSave(fd({ id: y.id, amount: String(cash(0.5, Math.floor(A.yrBal(y)))), date: t, dir: 'out' }));
+      const b = core(), p0 = pots(); let paid = 0; rule(A.yrBal(y) >= 0, 'a yearly cost never goes below zero', { bal: A.yrBal(y) });
+      for (let i = int(0, 3); i > 0 && !y.done; i--) {
+        const flat = () => JSON.stringify([y.due, y.amount, !!y.done, y.from || 0, y.saved]), amt = cash(1, 350), had = flat(), n = S.expenses.length; A.forms.yrPay(fd({ id: y.id, amount: String(amt), date: add(t, -int(0, 40)), account: 'none', cat: 'other', same: odds(0.5) ? 'on' : null }));
+        const e = S.expenses[n]; let now = amt;
+        rule(near(pots(), p0 - paid - now), 'paying a yearly cost takes exactly that much out of savings', { amt, was: p0 - paid, is: pots() });
+        if (odds(0.5)) { now = cash(1, 350); A.forms.expense(fd({ id: e.id, amount: String(now), cat: 'other', src: 'yearly', account: 'none', date: e.date, note: 'Plates' })); rule(near(pots(), p0 - paid - now), 'changing what a yearly cost was changes savings by the difference', { amt, now, was: p0 - paid, is: pots() }); }
+        rule(A.yrBal(y) >= -0.004, 'a yearly cost never goes below zero', { bal: A.yrBal(y), amt, now });
+        if (odds(0.3)) { A.actions.delExp({ id: e.id }); rule(near(pots(), p0 - paid) && flat() === had, 'deleting a yearly payment puts everything back', { had, is: flat() }); } else { paid = Math.round((paid + now) * 100) / 100; if (odds(0.5)) { A.forms.yrSave(fd({ id: y.id, amount: '10', date: t })); A.forms.yrSave(fd({ id: y.id, amount: '10', date: t, dir: 'out' })); } }
+      }
+      rule(core() === b, 'yearly costs never change your budget');
+      const q = asks(); A.actions.yrDel({ id: y.id });
+      rule(near(pots(), p0 - paid), 'deleting a yearly cost keeps its money in savings', { was: p0 - paid, is: pots() });
+      rule(asks() === q && core() === b, 'deleting a yearly cost never opens a closed month again', { was: q, is: asks() });
+      rule(!S.expenses.some((e) => e.fromYearly === y.id), 'no payment is left on a deleted yearly cost');
+      const old = JSON.parse(keep); S.yearly = old[0]; S.goals = old[1]; S.expenses = old[2]; S.lastAccount = old[3]; S.accounts = JSON.parse(acct);
+    }
+
     // --- overspending comes out of next week, all of it, from the first week after the change
     function oneRule() {
       const ws = sun(t), nx = add(ws, 7), base = A.fwAt(nx); if (!S.overCarry || S.rollover || !(base > 0) || A.noLimit(ws) || A.noLimit(nx) || mOf(ws) !== mOf(nx) || !(A.fwAt(ws) > 0)) return;
@@ -283,7 +308,7 @@ window.STRESS = (() => {
     }
 
     const step = (n, f) => { try { f(); } catch (e) { rule(false, 'the app does not crash', n + ': ' + (e.stack || e).toString().slice(0, 300)); } };
-    step('ledger', () => ledger('open')); step('screens', () => screens('open')); step('limits', limits); step('separate', separate); step('bills', bills); step('trackers', trackers); step('oneRule', oneRule); step('onTrack', onTrack); step('quiet', quiet); step('raise', raise); step('settle', settle); step('screens2', () => screens('closed'));
+    step('ledger', () => ledger('open')); step('screens', () => screens('open')); step('limits', limits); step('separate', separate); step('bills', bills); step('trackers', trackers); step('yearly', yearly); step('oneRule', oneRule); step('onTrack', onTrack); step('quiet', quiet); step('raise', raise); step('settle', settle); step('screens2', () => screens('closed'));
     // Saved money is always whole cents
     const loose = []; [S.expenses, S.paychecks, S.covers || [], S.accounts.map((a) => ({ amount: a.balance }))].concat(Object.values(S.goals).map((g) => g.contribs)).forEach((l) => l.forEach((x) => { if (Math.round(x.amount * 100) / 100 !== x.amount) loose.push(x.amount); }));
     Object.values(S.pulled || {}).concat(Object.values(S.leftover.moved)).forEach((v) => { if (Math.round(v * 100) / 100 !== v) loose.push(v); });
