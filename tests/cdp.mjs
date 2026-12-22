@@ -7,6 +7,9 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const CHROME = process.env.CHROME || ['/usr/bin/google-chrome', '/usr/bin/chromium', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find((p) => fs.existsSync(p));
 const port = +process.env.TEST_DEBUG_PORT || 9300 + Math.floor(Math.random() * 500);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// A suite works out its dates once, when it starts. Running past midnight would make today wrong halfway through and fail for no reason,
+// so a suite that starts in the last 6 minutes of a day waits for the new day first.
+{ const n = new Date(), left = new Date(n.getFullYear(), n.getMonth(), n.getDate() + 1) - n; if (left < 6 * 6e4) { console.log('Waiting for midnight so today does not change during the test'); await sleep(left + 1000); } }
 let chrome, ws, id = 0; const pend = new Map(); const errors = [];
 export async function start() {
   if (!CHROME) throw new Error('Chrome not found. Set CHROME to its path.');
