@@ -1,15 +1,12 @@
 // The bugs fixed on Dec 1 2026, so they can never come back.
-import { start, ev, sleep, check, click, text, toastText, saved, fresh, setVal, finish, day, mAgo } from './cdp.mjs';
+import { start, ev, sleep, check, click, text, toastText, saved, fresh, finish, day, mAgo } from './cdp.mjs';
 const lastMk = mAgo(1, 1).slice(0, 7);
 const base = (extra) => Object.assign({ persona: 'blank', setupDone: true, setupV: 2, tourDone: true, logSeen: 999, expenses: [{ id: 'x', date: mAgo(2, 2), amount: 5, cat: 'food', note: 'Old', account: 'chk', source: 'manual' }] }, extra);
 await start();
+// A saved trip no longer changes where a new purchase comes from
 await fresh(base({ trips: [{ id: 't1', name: 'Florida', start: day(-1), end: day(3), budget: 300, seen: false }] }));
 await click('.addtab');
-const trip = `document.querySelector('#sheet input[name=src][value=trip]').checked`;
-check(await ev(trip), 'trip picked for today');
-await setVal('#sheet input[name=date]', day(-10));
-check(!(await ev(trip)) && await ev(`document.querySelector('#sheet input[name=src][value=budget]').checked`) && await ev(`document.querySelector('#sheet .tripnote').hidden`), 'date before trip switches to My budget and hides note');
-await setVal('#sheet input[name=date]', day(1)); check(await ev(trip), 'date back in trip picks trip again');
+check(await ev(`document.querySelector('#sheet input[name=src][value=budget]').checked && !document.querySelector('#sheet input[name=src][value=trip]')`), 'during a saved trip a purchase still comes out of My budget');
 await click('#sheet [data-act=closeSheet]');
 await fresh(base({ wish: [{ id: 'w1', name: 'Hat', price: 20, wait: 1, added: day(-3), status: 'want' }] }));
 await click('[data-act=tab][data-t=more]'); await click('[data-act=openMore][data-v=wish]'); await click('[data-act=wishBuy][data-id=w1]'); await click('#sheet button[type=submit]');
@@ -17,7 +14,7 @@ let S = await saved(); const eid = S.wish[0].expId; check(S.wish[0].status === '
 await click('[data-act=tab][data-t=budget]'); await click('[data-act=bview][data-v=hist]'); await click(`[data-act=editExp][data-id="${eid}"]`);
 await ev(`window.confirm=()=>true`); await click('#sheet [data-act=delExp]');
 S = await saved(); check(S.wish[0].status === 'want' && !S.wish[0].expId, 'deleting the purchase puts the wish back to Still want');
-await fresh(base({ yearly: [{ id: 'y1', name: 'Plates', amount: 100, due: day(5), repeat: true, saved: [{ id: 's', date: day(0), amount: 40 }] }, { id: 'y2', name: 'Odd', amount: 100, due: mAgo(-3, 10), repeat: false, saved: [] }] }));
+await fresh(base({ goals: { mom: { name: 'Payback', target: 0, contribs: [] }, ins: { name: 'Insurance fund', target: 0, due: '', start: '', contribs: [] }, trip: { name: 'Trip fund', target: 0, contribs: [{ id: 'tf', date: day(0), amount: 500 }] }, gen: { name: 'General savings', target: 0, contribs: [] } }, yearly: [{ id: 'y1', name: 'Plates', amount: 100, due: day(5), repeat: true, saved: [{ id: 's', date: day(0), amount: 40 }] }, { id: 'y2', name: 'Odd', amount: 100, due: mAgo(-3, 10), repeat: false, saved: [] }] }));
 await click('[data-act=tab][data-t=more]'); await click('[data-act=openMore][data-v=yearly]');
 check(/Set aside \$33\.34 this month/.test(await text()), 'odd split rounds up to 33.34, no stray cent');
 await click('[data-act=yrPay][data-id=y1]'); await click('#sheet button[type=submit]');

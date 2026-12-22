@@ -1,5 +1,36 @@
 [
   {
+    "v": 70,
+    "date": "2026-12-22",
+    "title": "Simpler money math",
+    "items": [
+      {
+        "type": "change",
+        "text": "IOUs and time off now live together on the Trackers tab. They are only notes, so nothing on that tab changes your budget, your savings, or what to pull."
+      },
+      {
+        "type": "change",
+        "text": "Paid for a friend? That purchase now counts as your own spending. Add an IOU on Trackers to remember who owes you. Purchases you already marked as bought for someone stay the way they were."
+      },
+      {
+        "type": "change",
+        "text": "Going over now has one simple rule: the extra comes out of next week. The choice to spread it over 2 to 4 weeks is gone. This week keeps the limit it already has, and the new rule starts Sunday."
+      },
+      {
+        "type": "change",
+        "text": "Trip mode is gone. Your trip fund is still on Goals, and once it has money in it you can pay for things from it."
+      },
+      {
+        "type": "new",
+        "text": "Yearly costs now has its own card on Goals. Add things you pay once a year, like car registration, and the app tells you how much to save each month."
+      },
+      {
+        "type": "fix",
+        "text": "The Payment and Forgive buttons on an IOU no longer spill out of their boxes on a phone."
+      }
+    ]
+  },
+  {
     "v": 69,
     "date": "2026-12-22",
     "title": "Savings stays right after the month ends",

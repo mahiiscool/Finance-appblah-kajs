@@ -27,7 +27,7 @@ h1.title{font-size:36px;font-weight:800;margin:0;letter-spacing:-.5px}
 .btn.primary{background:var(--blue);color:var(--on,#06101f)}
 .btn.danger{color:var(--r)}
 .btn.small{min-height:44px;font-size:16px;width:auto;padding:8px 16px}
-.btns{display:flex;gap:10px;margin-top:12px}.btns .btn{flex:1;padding-left:10px;padding-right:10px;min-width:0}
+.btns{display:flex;gap:10px;margin-top:12px}.btns .btn{flex:1;padding-left:10px;padding-right:10px;min-width:0}.btns .btn.small{flex:1 1 auto;padding-left:6px;padding-right:6px}
 .icon-btn{background:none;border:0;color:var(--blue);padding:8px;min-width:44px;min-height:44px;cursor:pointer}
 .seg{display:flex;background:var(--btn);border-radius:16px;padding:4px;margin:0 0 16px}
 .seg button{flex:1;min-height:46px;border:0;border-radius:12px;background:none;color:var(--muted);font-size:17px;font-weight:700;font-family:inherit;cursor:pointer}

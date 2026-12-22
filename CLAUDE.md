@@ -33,3 +33,5 @@ When you add a feature or fix a bug, add checks for it to a `tests/suite-*.mjs` 
 * Check my numbers (`dataCheck`) lists anything impossible. When you add a new kind of money data, add a check for it there too.
 * A finished month uses the budget and pay it had (`budgetFor`, `freqFor`, `usualPay`, `fixedMonth`), saved in `S.monthNotes` by `keepMonth`. Never read `S.budget` directly for a past month.
 * A closed month can still change. What was moved is `leftover.moved`, what was pulled is `S.pulled`, and `closeOut` and `leftToMove` work out the difference every time, so never treat a moved month as finished for good.
+* The Trackers tab (IOUs in `S.ious`, time off in `S.timeOff`) is only notes. No money number may ever read it, and nothing on it may add a purchase or move a balance. The stress test checks this. `forOther` and `fromTrip` stay on old purchases so past months never change. New purchases never get `forOther`.
+* Overspending comes out of the next week, always. `spreadHist` only keeps old weeks at the limits they had.

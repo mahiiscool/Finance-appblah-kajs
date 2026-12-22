@@ -14,7 +14,7 @@ const N = +(process.env.STRESS_N || 1000), SEED = +(process.env.STRESS_SEED || 1
 // Same app code, with a window into it for the test and no lock screen. The real app.js is never changed.
 const BOOT = '  showLock();\n})();';
 const src = fs.readFileSync(APP, 'utf8'); if (!src.trimEnd().endsWith(BOOT)) throw new Error('The end of app.js changed, so update BOOT in suite-stress.mjs');
-const NAMES = ['closeOut', 'monthOver', 'leftoverOf', 'monthOut', 'monthIncome', 'monthSpend', 'monthPlan', 'typicalOf', 'modeFor', 'fwAt', 'leftToMove', 'projectedLeftover', 'savedThisYear', 'weekSpend', 'weekLimit', 'coverOf', 'coverIn', 'goalTotal', 'flexAhead', 'fixedAhead', 'billPaid', 'billOff', 'keepMonth', 'autoPayRun', 'autoDone', 'dataCheck', 'checkFor', 'actions', 'Home', 'WeekView', 'Goals', 'RecapView', 'TrendsView', 'affordHTML'];
+const NAMES = ['closeOut', 'monthOver', 'leftoverOf', 'monthOut', 'monthIncome', 'monthSpend', 'monthPlan', 'typicalOf', 'modeFor', 'fwAt', 'leftToMove', 'projectedLeftover', 'savedThisYear', 'weekSpend', 'weekLimit', 'coverOf', 'coverIn', 'goalTotal', 'flexAhead', 'fixedAhead', 'billPaid', 'billOff', 'keepMonth', 'autoPayRun', 'autoDone', 'dataCheck', 'checkFor', 'actions', 'forms', 'Home', 'WeekView', 'Goals', 'Trackers', 'RecapView', 'TrendsView', 'affordHTML'];
 const hook = `  window.confirm = () => true;
   window.__app = { get S() { return S; }, blank: blankState, load(s) { S = Object.assign(defaultState(), s); ui.mk = null; ui.rmk = null; ui.wOff = 0; startSession(); },
     noLimit: typeof noLimit === 'function' ? noLimit : () => false, MonthView(mk) { ui.mk = mk; return MonthView(); }, report(per, mk) { ui.rper = per; ui.rmk = mk; return report(); }, ${NAMES.join(', ')} };
@@ -35,4 +35,9 @@ let bad = []; for (let i = 0; i < N; i += 50) bad = bad.concat(await ev(`STRESS.
 const by = {}; bad.forEach((b) => (by[b.rule] = by[b.rule] || []).push(b));
 Object.entries(by).forEach(([k, l]) => { check(false, `${k} (${new Set(l.map((x) => x.seed)).size} of ${N} made up lives)`); l.slice(0, +(process.env.STRESS_SHOW || 3)).forEach((x) => console.log(`     seed ${x.seed}, today ${x.today}: ${x.info}`)); });
 check(!bad.length, `${N} made up lives, every rule holds (seeds ${SEED} to ${SEED + N - 1})`);
+// Someone who was paying an overspend back over 3 weeks when that choice went away: this week keeps its share, next week takes all the rest.
+const sw = JSON.parse(await ev(`(() => { __clock('2027-01-20', 12); const A = __app, s = A.blank(); Object.assign(s, { setupDone: true, setupV: 2, tourDone: true, extrasV: 2, extras: {}, overCarryInit: true, overCarry: true, overSince: '2027-01-10', overSpread: 3, crossSince: '2020-01-05' });
+  s.budget.school.foodWeek = 60; const x = (id, date, amount) => ({ id, date, amount, cat: 'food', note: id, account: 'none' }); s.expenses = [x('a', '2027-01-12', 90), x('b', '2027-01-18', 50)];
+  A.load(s); return JSON.stringify([A.weekLimit('2027-01-17'), A.weekLimit('2027-01-24'), A.S.overSpread === undefined]); })()`));
+check(sw[0] === 50 && sw[1] === 40 && sw[2], 'an overspend being spread out keeps this week at $50, then the last $20 comes out of next week (' + sw + ')');
 server.close(); finish();

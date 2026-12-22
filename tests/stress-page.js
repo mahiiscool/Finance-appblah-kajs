@@ -57,7 +57,8 @@ window.STRESS = (() => {
       if (odds(0.07)) { const r = Object.assign({}, e, { id: id('r'), amount: -Math.min(e.amount, cash(1, 60)), date: add(e.date, int(0, 20)) }); if (r.date <= today) S.expenses.push(r); }
     }
     if (odds(0.2)) { const d = add(from, int(0, days)); S.covers = [{ id: id('v'), ws: sun(d), amount: cash(5, 60), date: d }]; }
-    if (odds(0.1)) { S.timeOffOn = true; S.timeOff = { [shift(cur, -int(0, 1))]: { income: cash(0, 900), note: '', moved: 0 } }; }
+    if (odds(0.1)) { S.timeOffOn = true; S.timeOff = { [shift(cur, -int(0, 1))]: { income: cash(0, 900), note: '', moved: odds(0.3) ? cash(5, 200) : 0 } }; }
+    if (odds(0.3)) S.ious.push({ id: id('i'), person: 'Sam', dir: pick(['owedToMe', 'iOwe']), amount: cash(5, 90), reason: 'Lunch', date: add(from, int(0, days)), payments: [], settled: false });
     return { S, today, cur, from, startMk, hour: pick([0, 6, 12, 23]) };
   }
 
@@ -128,7 +129,7 @@ window.STRESS = (() => {
 
     // --- what the screens really show
     function screens(when) {
-      [['Home', A.Home()], ['Week', A.WeekView()], ['Goals', A.Goals()], ['Report', A.RecapView()], ['Trends', A.TrendsView()]].concat(months.map((m) => ['Month ' + m, A.MonthView(m)])).forEach(([n, h]) => { const x = strip(h).match(/.{0,40}(NaN|undefined|Infinity|\[object).{0,20}/); rule(!x, 'no broken numbers on any screen', { when, n, x: x && x[0] }); });
+      [['Home', A.Home()], ['Week', A.WeekView()], ['Goals', A.Goals()], ['Trackers', A.Trackers()], ['Report', A.RecapView()], ['Trends', A.TrendsView()]].concat(months.map((m) => ['Month ' + m, A.MonthView(m)])).forEach(([n, h]) => { const x = strip(h).match(/.{0,40}(NaN|undefined|Infinity|\[object).{0,20}/); rule(!x, 'no broken numbers on any screen', { when, n, x: x && x[0] }); });
       months.filter((m) => m >= S.leftover.start).forEach((mk) => {
         const x = A.MonthView(mk), co = A.closeOut(mk), lv = A.leftoverOf(mk), done = mk < cur, tag = when + ' ' + mk;
         if (done) { const sv = shown(x, lv >= 0 ? 'Saved this month' : 'Over your income'); rule(sv !== null && near(sv, Math.abs(lv)), 'the Month screen shows what was saved', { tag, sv, lv });
@@ -155,12 +156,12 @@ window.STRESS = (() => {
         const sm = pick([1, 20, 75]), before = all.map(A.weekLimit), e = { id: 'zz', date: add(w0, int(0, 6)), amount: sm, cat: 'food', note: 'Extra', account: 'chk' }; S.expenses.push(e);
         const after = all.map(A.weekLimit); S.expenses.pop();
         // Spreading a debt starts its weeks over when you go over again, so single weeks may ease. Only the plain setting is checked week by week.
-        if (S.overSpread === 1) all.forEach((w, i) => { if (i) rule(after[i] <= before[i] + 0.011, 'spending more never raises a later limit', { w0, w, sm, before: before[i], after: after[i] }); });
+        if (!S.spreadHist) all.forEach((w, i) => { if (i) rule(after[i] <= before[i] + 0.011, 'spending more never raises a later limit', { w0, w, sm, before: before[i], after: after[i] }); });
         // Every week is only a snapshot of the debt when it is spread or never paid, so the total is only checked on the first week after.
         rule(before[1] - after[1] <= sm + 0.011, 'the next week never loses more than you spent', { w0, sm, before: before[1], after: after[1] });
       }
       // A plain second version of the weekly limit, for the usual settings.
-      if (S.overCarry && !S.rollover && S.overSpread === 1 && !S.fwHist && !(S.modeLog || []).length && S.shortFromSav !== false && S.overSettle !== false && base > 0 && !A.noLimit(ws)) {
+      if (S.overCarry && !S.rollover && !S.spreadHist && !S.fwHist && !(S.modeLog || []).length && S.shortFromSav !== false && S.overSettle !== false && base > 0 && !A.noLimit(ws)) {
         let c = 0, own = 0, pm = null, w = sun(L.from);
         for (; ; w = add(w, 7)) {
           if (pm && mOf(w) !== pm) c = own; pm = mOf(w); const lw = base - c, real = A.weekLimit(w); rule(near(real, lw + A.coverOf(w), 0.02), 'the weekly limit matches a plain second version', { w, app: real, plain: lw + A.coverOf(w) }); if (w === ws) break;
@@ -181,6 +182,28 @@ window.STRESS = (() => {
       // A full refund on the same day leaves no trace
       S.expenses.push({ id: 'zy', date: d, amount: 41.17, cat: 'food', note: 'Bought', account: 'none' }, { id: 'zz', date: d, amount: -41.17, cat: 'food', note: 'Refund', account: 'none' });
       rule(core() === a, 'a full refund cancels its purchase', { d }); S.expenses.length -= 2;
+    }
+
+    // --- the Trackers tab is only notes: IOUs and time off never change a money number
+    function trackers() {
+      const all = () => snap() + JSON.stringify([S.accounts, S.expenses.length, S.goals]), a = all(), keep = JSON.stringify([S.ious, S.timeOff]), fd = (o) => ({ get: (k) => (o[k] === undefined ? null : o[k]) });
+      A.forms.iou(fd({ person: 'Ann', amount: '44.10', dir: pick(['owedToMe', 'iOwe']), date: t })); A.forms.iou(fd({ person: 'Bo', amount: '12', dir: 'owedToMe', date: t }));
+      const [i, j] = S.ious.slice(-2);
+      A.forms.pay(fd({ id: i.id, amount: '10', date: t })); rule(all() === a, 'an IOU payment never changes a money number');
+      A.actions.forgive({ id: j.id }); rule(all() === a && j.settled, 'forgiving an IOU never changes a money number');
+      A.actions.delIou({ id: i.id }); rule(all() === a, 'deleting an IOU never changes a money number');
+      [cur, shift(cur, -1), shift(cur, 1)].forEach((mk) => { if ((S.timeOff || {})[mk]) A.actions.offDel({ mk }); A.forms.timeOff(fd({ mk, income: String(pick([0, 55.5, 5000])), note: 'Away' })); });
+      rule(Object.keys(S.timeOff).length >= 3 && all() === a, 'time off never changes a money number');
+      const old = JSON.parse(keep); S.ious = old[0]; S.timeOff = old[1];
+    }
+
+    // --- overspending comes out of next week, all of it, from the first week after the change
+    function oneRule() {
+      const ws = sun(t), nx = add(ws, 7), base = A.fwAt(nx); if (!S.overCarry || S.rollover || !(base > 0) || A.noLimit(ws) || A.noLimit(nx) || mOf(ws) !== mOf(nx) || !(A.fwAt(ws) > 0)) return;
+      const left = A.weekLimit(ws) - A.weekSpend(ws);
+      // Spread weeks have their own check in suite-stress.mjs. With month end settling off, a debt older than 12 weeks drops out of the limit, as above.
+      if (S.spreadHist || S.overSettle === false) return;
+      rule(near(A.weekLimit(nx), base + Math.min(0, left) + A.coverOf(nx), 0.02), 'what you go over by comes out of next week', { ws, left, next: A.weekLimit(nx), base });
     }
 
     // --- autopay counts each bill once a month
@@ -209,7 +232,7 @@ window.STRESS = (() => {
 
     // --- like a person: weeks later you remember a purchase, find a paycheck, get a refund, or delete something from a month you already
     // closed. Home asks again, and once you do what it says savings is still exactly what the month saved.
-    const inSav = (m) => (S.leftover.moved[m] || 0) - ((S.pulled || {})[m] || 0) - A.coverIn(m) - ((S.timeOffOn && (S.timeOff || {})[m] || {}).moved || 0);
+    const inSav = (m) => (S.leftover.moved[m] || 0) - ((S.pulled || {})[m] || 0) - A.coverIn(m);
     const doHome = (m) => { const co = A.closeOut(m); if (co.still >= 1) A.actions.pullSav({ mk: m, amt: String(co.still) }); else if (A.leftToMove(m)) A.actions.moveLeftover({ mk: m }); };
     function late(done) {
       if (!done.length) return;
@@ -260,7 +283,7 @@ window.STRESS = (() => {
     }
 
     const step = (n, f) => { try { f(); } catch (e) { rule(false, 'the app does not crash', n + ': ' + (e.stack || e).toString().slice(0, 300)); } };
-    step('ledger', () => ledger('open')); step('screens', () => screens('open')); step('limits', limits); step('separate', separate); step('bills', bills); step('onTrack', onTrack); step('quiet', quiet); step('raise', raise); step('settle', settle); step('screens2', () => screens('closed'));
+    step('ledger', () => ledger('open')); step('screens', () => screens('open')); step('limits', limits); step('separate', separate); step('bills', bills); step('trackers', trackers); step('oneRule', oneRule); step('onTrack', onTrack); step('quiet', quiet); step('raise', raise); step('settle', settle); step('screens2', () => screens('closed'));
     // Saved money is always whole cents
     const loose = []; [S.expenses, S.paychecks, S.covers || [], S.accounts.map((a) => ({ amount: a.balance }))].concat(Object.values(S.goals).map((g) => g.contribs)).forEach((l) => l.forEach((x) => { if (Math.round(x.amount * 100) / 100 !== x.amount) loose.push(x.amount); }));
     Object.values(S.pulled || {}).concat(Object.values(S.leftover.moved)).forEach((v) => { if (Math.round(v * 100) / 100 !== v) loose.push(v); });

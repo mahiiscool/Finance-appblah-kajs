@@ -6,7 +6,7 @@ await start();
 await fresh({ persona: 'blank', setupDone: true, setupV: 2, tourDone: true, logSeen: 999, lastBackup: today, expenses: [X('a', today, 5)], ious: [{ id: 'i', person: 'Sam', dir: 'owedToMe', amount: 20, reason: 'Pizza', date: day(-20), payments: [], settled: false }] });
 let S = await saved();
 check(S.extras.ious === true && S.extras.cards === true && S.extrasV === 2, 'existing setup keeps IOUs and cards on');
-check(await ev(`!!document.querySelector('[data-act=tab][data-t=ious]')`) && /Owed to me/.test(await text()), 'IOUs tab and Owed to me still show');
+check(await ev(`!!document.querySelector('[data-act=tab][data-t=ious]')`) && !/Owed to me|Unpaid for over/.test(await text()), 'the Trackers tab shows, and IOUs stay off Home');
 // A brand new install starts without them
 await fresh({});
 S = await saved();
@@ -17,7 +17,7 @@ const off = { persona: 'blank', setupDone: true, setupV: 2, tourDone: true, logS
 await fresh(off);
 let tx = await text();
 check(!(await ev(`!!document.querySelector('[data-act=tab][data-t=ious]')`)) && !/Owed to me|Unpaid for over 2 weeks/.test(tx), 'IOUs hidden when off');
-await click('.addtab'); check(!(await ev(`!!document.querySelector('#sheet input[name=forOther]')`)), 'no Bought for someone else when IOUs are off');
+await click('.addtab'); check(!(await ev(`!!document.querySelector('#sheet input[name=forOther]')`)), 'no Bought for someone else on a new purchase');
 await ev(`document.querySelector('#sheet input[name=amount]').value='12'`); await click('#sheet button[type=submit]');
 S = await saved(); check(S.accounts[0].balance === 100, 'logging does not change balances when cards are off');
 await click('[data-act=tab][data-t=more]'); tx = await text();

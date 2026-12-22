@@ -1,4 +1,4 @@
-// Trip mode, wishlist, yearly costs, search, trends, help, backup, older saved data.
+// Wishlist, yearly costs, search, trends, help, backup, older saved data.
 import { start, ev, sleep, shot, check, click, text, toastText, saved, fresh, setVal, finish, day, mAgo, today } from './cdp.mjs';
 let ex = [], k = 0;
 const E = (date, amount, cat, note, extra) => ex.push(Object.assign({ id: 'e' + (++k), date, amount, cat, note, account: 'chk', source: 'manual' }, extra || {}));
@@ -13,28 +13,14 @@ const state = { persona: 'blank', setupDone: true, setupV: 2, tourDone: true, lo
 await start();
 await fresh(state);
 let tx = await text();
-check(/left today/.test(tx) && /Florida/.test(tx), 'trip card on Home');
 check(/New in the app/.test(tx), 'news card on Home');
 check(/Still want Headphones/.test(tx), 'wishlist to do item');
 check(!/Still want Jacket/.test(tx), 'jacket still waiting');
 check(/for yearly costs/.test(tx) && /Registration is due/.test(tx), 'yearly to do items');
-check(tx.indexOf('Florida') < tx.indexOf('Spending money this week'), 'trip card above weekly card');
-check(/\$121\.00\s*left today/.test(tx), 'daily trip math: $121 left today');
+check(!/Florida|left today/.test(tx), 'a trip saved before trip mode went away shows nothing on Home');
 await shot('home');
+let S;
 await click('[data-act=newsHide]'); check(!/New in the app/.test(await text()), 'news hide works');
-await click('[data-act=tripAdd]');
-check(/Trip mode is on/.test(await text()) && await ev(`document.querySelector('#sheet input[name=src][value=trip]').checked`), 'trip add sheet picks trip');
-await ev(`document.querySelector('#sheet input[name=amount]').value='20'`); await click('#sheet button[type=submit]');
-let S = await saved(); check(S.expenses.some((e) => e.amount === 20 && e.fromTrip && !e.paidFromSavings && !e.household), 'trip expense saved as trip spending only');
-check(/\$101\.00\s*left today/.test(await text()), 'trip card updates after logging');
-await click('.addtab'); check(await ev(`document.querySelector('#sheet input[name=src][value=trip]').checked`), 'plain Add during trip picks trip'); await click('#sheet [data-act=closeSheet]');
-await click('[data-act=openMore][data-v=trip]'); tx = await text(); check(/Day by day/.test(tx) && /All trips/.test(tx) && /Chicago/.test(tx), 'trip view'); await shot('trip');
-await click('[data-act=tripSheet][data-id=""]'); await ev(`(()=>{const f=document.querySelector('#sheet form'); f.name.value='Overlap'; f.start.value='${day(3)}'; f.end.value='${day(6)}'; f.budget.value='100';})()`); await click('#sheet button[type=submit]');
-check(await ev(`!!document.querySelector('#sheet form')`) && /overlap/.test(await toastText()), 'overlapping trip rejected');
-await ev(`(()=>{const f=document.querySelector('#sheet form'); f.name.value='NYC'; f.start.value='${day(20)}'; f.end.value='${day(18)}';})()`); await click('#sheet button[type=submit]');
-check(/before the first day/.test(await toastText()), 'end before start rejected');
-await ev(`(()=>{const f=document.querySelector('#sheet form'); f.start.value='${day(20)}'; f.end.value='${day(23)}';})()`); await click('#sheet button[type=submit]');
-S = await saved(); check(S.trips.length === 3, 'new trip saved');
 await click('[data-act=tab][data-t=more]'); await click('[data-act=openMore][data-v=wish]'); tx = await text();
 check(/Time to decide/.test(tx) && /Waiting/.test(tx), 'wishlist sections'); await shot('wish');
 await click('[data-act=wishYes][data-id=w1]'); tx = await text(); check(/Saving for it|spending money/.test(tx), 'still want shows affordability');
@@ -69,18 +55,19 @@ check(/Going up or down/.test(tx) && /Food[\s\S]{0,5}Up \d+%/.test(tx), 'trends 
 check(/Shopping[\s\S]{0,5}Down/.test(tx), 'trends show shopping down');
 await setVal('#tcat', 'food'); await click('[data-act=tnSet][data-v="12"]');
 check(await ev(`document.querySelectorAll('svg.trend rect').length`) === 12, '12 month chart');
-await click('[data-act=moreBack]'); tx = await text(); check(['Yearly costs', 'Trip mode', 'Wishlist', 'Search spending', 'Spending trends', 'Check my numbers', 'Balance check'].every((x) => tx.includes(x)), 'More menu rows');
-await click('[data-act=openMore][data-v=guide]'); tx = await text(); check(['Wishlist', 'Yearly costs', 'Trip mode', 'Spending trends', 'Search your spending', 'Security: the lock and encryption', 'Check my numbers', 'Balance check', 'Paid from'].every((x) => tx.includes(x)), 'guide entries');
+await click('[data-act=moreBack]'); tx = await text(); check(['Yearly costs', 'Wishlist', 'Search spending', 'Spending trends', 'Check my numbers', 'Balance check'].every((x) => tx.includes(x)) && !/Trip mode/.test(tx), 'More menu rows');
+await click('[data-act=openMore][data-v=guide]'); tx = await text(); check(['Wishlist', 'Yearly costs', 'Trackers: IOUs and time off', 'Spending trends', 'Search your spending', 'Security: the lock and encryption', 'Check my numbers', 'Balance check', 'Paid from'].every((x) => tx.includes(x)) && !/Trip mode|Pay it back over|Bought for someone else/.test(tx), 'guide entries');
 await click('[data-act=moreBack]'); await click('[data-act=openMore][data-v=log]'); check(/Wishlist/.test(await text()), 'whats new lists it');
-await click('[data-act=tab][data-t=goals]'); check(/On a trip now: Florida/.test(await text()), 'goals trip line');
-await click('[data-act=tab][data-t=home]'); await click('[data-act=homeEdit]'); check(/Trip mode/.test(await text()), 'customize home lists trip');
+await click('[data-act=tab][data-t=goals]'); check(/Yearly costs/.test(await text()) && /Open yearly costs/.test(await text()) && !/Trip mode/.test(await text()), 'Goals has a yearly costs card and no trip mode');
+await click('[data-act=openMore][data-v=yearly]'); check(/Costco membership/.test(await text()), 'the card opens yearly costs');
+await click('[data-act=tab][data-t=home]');
 const bk = await ev(`Vault.exportBackup()`); const back = await ev(`Vault.importBackup(${JSON.stringify(bk)}, '')`);
-check(back.wish.length === 3 && back.yearly.length === 3 && back.trips.length === 3, 'backup includes wishlist, yearly costs, trips');
+check(back.wish.length === 3 && back.yearly.length === 3 && back.trips.length === 2, 'backup includes wishlist, yearly costs, trips');
 // someone with older saved data and a saved Home layout
 await fresh({ persona: 'mahi', setupDone: true, setupV: 2, tourDone: true, logSeen: 43, expenses: ex.slice(0, 8), homeLayout: { order: ['week', 'gas', 'todo'], hidden: ['gas'] } });
 check(/Spending money this week/.test(await text()), 'old saved data loads');
-for (const v of ['trip', 'wish', 'yearly', 'trends', 'check', 'reconcile']) { await click('[data-act=tab][data-t=more]'); await click(`[data-act=openMore][data-v=${v}]`); }
+for (const v of ['wish', 'yearly', 'trends', 'check', 'reconcile']) { await click('[data-act=tab][data-t=more]'); await click(`[data-act=openMore][data-v=${v}]`); }
 check(/Balance check/.test(await text()), 'every new screen opens with empty data');
 await click('[data-act=tab][data-t=home]'); await click('[data-act=homeEdit]');
-check((await ev(`[...document.querySelectorAll('.item .t')].map(x=>x.textContent).slice(0,2).join('|')`)) === 'Trip mode|Spending money this week', 'trip card slots in for a saved layout');
+check((await ev(`document.querySelector('.item .t').textContent`)) === 'Spending money this week' && !/Trip mode|Owed to me/.test(await text()), 'a saved layout keeps its order without the cards that went away');
 finish();
