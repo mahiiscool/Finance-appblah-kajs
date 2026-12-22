@@ -1,6 +1,6 @@
 (function (root) {
   'use strict';
-  const Core = {};
+  const Core = { VERSION: 'money-v73' };
   const pad = (n) => String(n).padStart(2, '0');
   Core.ymd = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
   Core.parse = (s) => { const p = s.split('-').map(Number); return new Date(p[0], p[1] - 1, p[2]); };
@@ -90,6 +90,7 @@
   // A date that cannot be read, or that does not exist, gives the fallback (today when there is none).
   Core.parseDate = (str, fallback) => {
     const s = String(str || '').trim(), none = fallback === undefined ? Core.today() : fallback;
+    const real = (x) => (realDay(+x.slice(0, 4), +x.slice(5, 7), +x.slice(8)) ? x : none);
     const make = (y, mo, d) => (realDay(y, mo, d) ? y + '-' + pad(mo) + '-' + pad(d) : none);
     let m = s.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})/);
     if (m) return make(+m[1], +m[2], +m[3]);
@@ -100,7 +101,7 @@
     m = s.match(/^([a-z]{3})[a-z]*\.?\s+(\d{1,2})(?:,?\s+(\d{4}))?\b/i);
     if (m && MONTHS.includes(m[1].toLowerCase()) && +m[2] >= 1 && +m[2] <= 31) {
       const mo = MONTHS.indexOf(m[1].toLowerCase()) + 1;
-      return m[3] ? make(+m[3], mo, +m[2]) : Core.noYear(mo, +m[2]);
+      return m[3] ? make(+m[3], mo, +m[2]) : real(Core.noYear(mo, +m[2]));
     }
     const d = new Date(s);
     if (!isNaN(d.getTime())) return /\d{4}/.test(s) ? Core.ymd(d) : Core.noYear(d.getMonth() + 1, d.getDate());
@@ -150,27 +151,38 @@
 
   // Parse OCR text from a spending screen into rows
   Core.parseOcr = (text, rules, defaultDate) => {
-    const rows = []; let date = defaultDate || Core.today();
+    const rows = [], now = defaultDate || Core.today(); let date = now, names = [];
     const months = 'jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec';
-    const dateRe = new RegExp('\\b(' + months + ')[a-z]*\\.?\\s+(\\d{1,2})(?:,?\\s*(\\d{4}))?', 'i');
-    const moneyRe = /\$?\s?(\d{1,3}(?:,\d{3})+|\d+)\.(\d{2})\b/g;
+    const dateRe = new RegExp('\\b(?:' + months + ')[a-z]*\\.?\\s+\\d{1,2}\\b(?:,?\\s*\\d{4}\\b)?|\\b\\d{1,2}/\\d{1,2}(?:/\\d{2,4})?\\b|^(?:today|yesterday)\\b', 'i');
+    const moneyRe = /([-+\u2212\u2013])?\$?\s?([-\u2212\u2013])?(\d{1,3}(?:,\d{3})+|\d+)\.(\d{2})\b/g;
+    // Totals at the top or bottom of the screen are not purchases.
+    const total = /\b(balance|available|credit limit|amount due|payment due|minimum (due|payment)|total|spent this|rewards)\b/i;
     for (const raw of String(text).split(/\r?\n/)) {
-      const line = raw.trim(); if (!line) continue;
-      const matches = [...line.matchAll(moneyRe)];
+      let line = raw.trim(), day = date; if (!line) continue;
       const dm = line.match(dateRe);
-      if (dm && matches.length === 0) {
-        const mi = months.split('|').indexOf(dm[1].slice(0, 3).toLowerCase());
-        date = dm[3] ? dm[3] + '-' + pad(mi + 1) + '-' + pad(+dm[2]) : Core.noYear(mi + 1, +dm[2]);
+      if (dm) {
+        const w = dm[0].toLowerCase(), sl = w.match(/^(\d{1,2})\/(\d{1,2})$/);
+        day = w === 'today' ? now : w === 'yesterday' ? Core.addDays(now, -1) : sl ? (+sl[1] >= 1 && +sl[1] <= 12 && +sl[2] >= 1 && +sl[2] <= 31 ? Core.noYear(+sl[1], +sl[2]) : date) : Core.parseDate(dm[0], date);
+        line = (line.slice(0, dm.index) + ' ' + line.slice(dm.index + dm[0].length)).trim();
+      }
+      const matches = [...line.matchAll(moneyRe)];
+      if (!matches.length) {
+        // A date by itself is a heading for what comes after it. Anything else may be the name for an amount on the next line.
+        if (dm) { date = day; names = []; } else names.push(line);
         continue;
       }
-      if (!matches.length) continue;
-      const m = matches[matches.length - 1];
-      const amount = parseFloat(m[1].replace(/,/g, '') + '.' + m[2]);
+      // A second amount on the line is the balance after it.
+      const m = matches[0], sign = (m[1] || m[2] || '').trim();
+      const amount = parseFloat(m[3].replace(/,/g, '') + '.' + m[4]);
       let desc = line.slice(0, m.index).replace(/[|_$]+/g, ' ').replace(/\s+/g, ' ').trim();
-      if (!desc) desc = 'Imported purchase';
-      rows.push({ date, desc, amount, cat: Core.categorize(desc, rules) });
+      const above = names; names = [];
+      if (total.test(desc || above[above.length - 1] || '') || !amount) continue;
+      if (!/[a-z]{2}/i.test(desc)) desc = above[0] || desc || 'Imported purchase';
+      rows.push({ date: day, desc, amount, sign: sign === '+' ? '+' : sign ? '-' : '', cat: Core.categorize([desc].concat(above).join(' '), rules) });
     }
-    return rows;
+    // Card screens show purchases plain and refunds with a minus. Checking screens show purchases with a minus and money in plain or with a plus.
+    const minus = rows.filter((r) => r.sign === '-').length, neg = minus > 0 && (minus * 2 > rows.length || rows.some((r) => r.sign === '+'));
+    return rows.map(({ sign, ...r }) => Object.assign(r, { refund: sign === '+' || (neg ? sign !== '-' : sign === '-') }));
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = Core;

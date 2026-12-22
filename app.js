@@ -1,4 +1,5 @@
 'use strict';
+// money-v73
 (function () {
   const C = Core, V = Vault;
   let S = null;
@@ -136,11 +137,23 @@
     while (saving) { try { await saving; } catch (e) { /* the flush that started it reports it */ } }
     if (dirty && S && V.isUnlocked()) {
       dirty = false; saving = V.save(S);
-      try { await saving; } catch (e) { dirty = true; toast('Could not save. Try backing up.'); } finally { saving = null; }
+      try { await saving; tellOther(); } catch (e) { dirty = true; toast('Could not save. Try backing up.'); } finally { saving = null; }
     }
   }
+  // The app can be open twice, like in two tabs. When one saves, the other picks up the new data, so it never saves an old copy over it.
+  const otherCopy = typeof BroadcastChannel === 'function' ? new BroadcastChannel('money') : null;
+  const tellOther = () => { if (otherCopy) otherCopy.postMessage('saved'); };
+  if (otherCopy) otherCopy.onmessage = async () => {
+    if (!S || !V.isUnlocked() || dirty) return;
+    // With a PIN the other copy may have a new one, so this one asks for it again.
+    if (!V.isAuto()) { V.lock(); S = null; closeSheet(); showLock(); return; }
+    try { const st = await V.unlockAuto(); if (!dirty && S) { S = Object.assign(defaultState(), st || {}); renderWhenIdle(); } }
+    catch (e) { location.reload(); }
+  };
 
   // ---------- data helpers ----------
+  // Newest day first, and within a day the one logged last first, on every phone.
+  const newest = (list) => list.map((e, i) => [e, i]).sort((x, y) => (x[0].date < y[0].date ? 1 : x[0].date > y[0].date ? -1 : y[1] - x[1])).map((x) => x[0]);
   const budgetOf = (m) => S.budget[m || S.mode];
   // The budget and pay a month had. The current month is written down as it goes (keepMonth), so a raise, a new price, or a
   // cancelled bill later on never rewrites a month that is over. Months from before this was kept use the numbers you have now.
@@ -761,8 +774,9 @@
   // With Card balances off the balances are hidden, so nothing changes them.
   const balOn = () => !!(S.autoBal && extraOn('cards'));
   // Balances follow purchases logged on or after the day automatic balances started.
-  function applyBal(e) {
-    if (!balOn() || e.bal || e.noBal || !S.balSince || e.date < S.balSince) return;
+  // was: this purchase already changed a balance before you edited it, so it still does, even one from before balances were last turned on.
+  function applyBal(e, was) {
+    if (e.bal || e.noBal || (!was && (!balOn() || !S.balSince || e.date < S.balSince))) return;
     const a = S.accounts.find((x) => x.id === e.account); if (!a) return;
     const d = a.type === 'card' ? e.amount : -e.amount;
     a.balance = C.round2((a.balance || 0) + d); e.bal = { id: a.id, d };
@@ -1136,7 +1150,7 @@
     const ws = C.weekStart(C.addDays(C.today(), ui.wOff * 7)), we = C.addDays(ws, 6), b = budgetOf();
     let h = `<div class="mb14 row"><button class="btn small" data-act="wnav" data-d="-1">Previous</button><div class="tc f1 muted">${C.shortDate(ws)} to ${C.shortDate(we)}</div><button class="btn small" data-act="wnav" data-d="1">Next</button></div>`;
     h += card('Spending money', weekHero(ws, ui.wOff === 0) + weekBreakdown(ws));
-    const list = S.expenses.filter((e) => counted(e) && isFlex(e.cat) && e.date >= ws && e.date <= we).sort((a, c) => (a.date < c.date ? 1 : -1));
+    const list = newest(S.expenses.filter((e) => counted(e) && isFlex(e.cat) && e.date >= ws && e.date <= we));
     h += card(ui.wOff === 0 ? 'Spent this week' : 'Spent that week', (list.length ? list.map(expRow).join('') + '<p class="muted small mt8">Tap a purchase to change it, move its date, or delete it.</p>' : '<p class="muted">Nothing logged yet.</p>') + (ui.wOff < 0 ? `<button class="mt btn" data-act="addToWeek" data-d="${we}">Add a purchase to that week</button>` : ''));
     const pw = pastWeeks(8);
     if (pw.length) {
@@ -1225,11 +1239,12 @@
     const isAmt = /^\$?\d[\d,]*(\.\d{1,2})?$/.test(q), qn = C.num(q);
     const lo = String(ui.hmin || '').trim() === '' ? null : C.num(ui.hmin), hi = String(ui.hmax || '').trim() === '' ? null : C.num(ui.hmax);
     const sort = ui.hsort || 'new';
-    const cmp = sort === 'old' ? (a, c) => (a.date < c.date ? -1 : a.date > c.date ? 1 : 0) : sort === 'big' ? (a, c) => Math.abs(c.amount) - Math.abs(a.amount) : sort === 'small' ? (a, c) => Math.abs(a.amount) - Math.abs(c.amount) : (a, c) => (a.date < c.date ? 1 : a.date > c.date ? -1 : 0);
-    return S.expenses.filter((e) => (!cat || e.cat === cat) && (!since || e.date >= since) && (!until || e.date <= until) &&
+    const cmp = sort === 'old' ? (a, c) => (a.date < c.date ? -1 : a.date > c.date ? 1 : 0) : sort === 'big' ? (a, c) => Math.abs(c.amount) - Math.abs(a.amount) : sort === 'small' ? (a, c) => Math.abs(a.amount) - Math.abs(c.amount) : null;
+    const found = S.expenses.filter((e) => (!cat || e.cat === cat) && (!since || e.date >= since) && (!until || e.date <= until) &&
       (lo === null || Math.abs(e.amount) >= lo - 0.004) && (hi === null || Math.abs(e.amount) <= hi + 0.004) && (!q ||
       (e.note || '').toLowerCase().includes(q) || catName(e.cat).toLowerCase().includes(q) || (e.forOther || '').toLowerCase().includes(q) ||
-      (isAmt && Math.abs(Math.abs(e.amount) - qn) < 0.005))).sort(cmp);
+      (isAmt && Math.abs(Math.abs(e.amount) - qn) < 0.005)));
+    return cmp ? found.sort(cmp) : newest(found);
   }
   const histFiltered = () => !!(ui.hq || ui.hcat || (ui.hrng && ui.hrng !== 'all') || String(ui.hmin || '').trim() || String(ui.hmax || '').trim() || (ui.hsort && ui.hsort !== 'new'));
   function histListHTML() {
@@ -1678,7 +1693,7 @@
     const sv = [['Paychecks', r.paid], ['Saved toward goals', r.saved]].filter((x) => x[1] > 0);
     if (sv.length || !isW) h += card('Money in', (sv.map((x) => `<div class="row item"><span>${x[0]}</span><b class="g">${fm(x[1])}</b></div>`).join('') || '<p class="muted">No paychecks or savings logged.</p>') + (!isW && plannedSavings() ? `<p class="muted small mt8">Savings plan this month: ${fm(plannedSavings())}. ${r.saved >= plannedSavings() ? 'You hit it.' : fm(plannedSavings() - r.saved) + ' short.'}</p>` : ''));
 
-    h += card('Everything logged', `<details class="rlist"><summary>Show all ${r.all.length} entries</summary>${r.all.slice().sort((a, c) => (c.date + c.id).localeCompare(a.date + a.id)).map((e) => `<div class="row item"><span>${C.shortDate(e.date)} · ${esc(e.note || catName(e.cat))}${counted(e) ? '' : ' <span class="muted small">not counted</span>'}</span><b>${fmBack(e.amount)}</b></div>`).join('')}</details>`);
+    h += card('Everything logged', `<details class="rlist"><summary>Show all ${r.all.length} entries</summary>${newest(r.all).map((e) => `<div class="row item"><span>${C.shortDate(e.date)} · ${esc(e.note || catName(e.cat))}${counted(e) ? '' : ' <span class="muted small">not counted</span>'}</span><b>${fmBack(e.amount)}</b></div>`).join('')}</details>`);
     h += `<div class="btns"><button class="btn" data-act="shareReport">Share summary</button><button class="btn" data-act="csvReport">Save as CSV</button></div>`;
     return h;
   }
@@ -1978,9 +1993,9 @@
       });
       const res = await worker.recognize(file);
       await worker.terminate();
-      const rows = C.parseOcr(res.data.text, S.rules, C.today());
+      const rows = C.parseOcr(res.data.text, S.rules, C.today()).map((r) => Object.assign(r, { xfer: !r.refund && C.isTransfer(r.desc) }));
       if (!rows.length) { ui.imp = null; toast('No amounts found. Try a clearer screenshot.'); render(); return; }
-      ui.imp = { kind: 'ocr', items: buildItems(rows), skipped: 0, step: 'review' };
+      ui.imp = { kind: 'ocr', items: buildItems(rows), skipped: rows.filter((r) => r.refund).length, step: 'review' };
     } catch (e) {
       ui.imp = null; toast('The reader could not load. It needs internet the first time.');
     }
@@ -2218,10 +2233,10 @@
       if (src === 'fund' && cat !== 'insurance') { toast('The insurance fund is only for the Car insurance type'); return; }
       const rec = { amount: refund ? -amount : amount, refundPending: pend, pendSince: pend ? (old && old.refundPending && old.pendSince) || C.today() : undefined, fromFund: src === 'fund', cat, note: (fd.get('note') || '').trim(), account: fd.get('account'), date: fd.get('date') || C.today(), paidFromSavings: src === 'sav', fromTrip: src === 'trip', fromYearly: src === 'yearly' ? old.fromYearly : '', household: src === 'hh', forOther: old && old.forOther && fd.get('forOther') ? old.forOther : '', takeout: !refund && cat === 'food' && src !== 'hh' };
       let exp = old, msg = refund ? 'Refund saved' : 'Saved';
-      const wasAmt = old ? old.amount : 0;
+      const wasAmt = old ? old.amount : 0, wasBal = !!(old && old.bal && S.accounts.some((x) => x.id === old.bal.id));
       if (exp) { revertBal(exp); if (exp.yr && src !== 'yearly') { const y = S.yearly.find((x) => x.id === exp.fromYearly); if (y && exp.yr.cover) { const n = y.saved.length; y.saved = y.saved.filter((x) => x.id !== exp.yr.cover); y.from = Math.max(0, (y.from || 0) - (n - y.saved.length)); } delete exp.yr; } if (exp.billCatWas && cat !== exp.cat) delete exp.billCatWas; Object.assign(exp, rec); } else { exp = Object.assign({ id: uid(), source: 'manual', addedAt: new Date().toISOString() }, rec); S.expenses.push(exp); }
       if (old) yrRecover(exp, wasAmt);
-      applyBal(exp);
+      applyBal(exp, wasBal);
       if (ui.rcpt) { const id2 = exp.id, data = ui.rcpt; exp.receipt = true; V.putFile(id2, data).catch(() => toast('Could not save the photo')); }
       else if (ui.rcptDel && exp.receipt) { exp.receipt = false; V.delFile(exp.id); }
       ui.rcpt = null; ui.rcptDel = false;
@@ -2381,18 +2396,18 @@
       const n = fd.get('n') || '';
       if (!/^\d{6}$/.test(n)) { toast('Use exactly 6 digits'); return; }
       if (n !== fd.get('n2')) { toast('PINs do not match'); return; }
-      try { await flush(); await V.setPass(n, S); setPinHint(true); closeSheet(); render(); toast('PIN is on'); }
+      try { await flush(); await V.setPass(n, S); tellOther(); setPinHint(true); closeSheet(); render(); toast('PIN is on'); }
       catch (e) { toast(e.message); }
     },
     async rmpin(fd) {
-      try { await flush(); await V.makeAuto(fd.get('o') || '', S); setPinHint(false); closeSheet(); render(); toast('PIN removed'); }
+      try { await flush(); await V.makeAuto(fd.get('o') || '', S); tellOther(); setPinHint(false); closeSheet(); render(); toast('PIN removed'); }
       catch (e) { toast(e.message); }
     },
     async chpass(fd) {
       const n = fd.get('n') || '';
       if (!/^\d{6}$/.test(n)) { toast('Use exactly 6 digits'); return; }
       if (n !== fd.get('n2')) { toast('New PINs do not match'); return; }
-      try { await flush(); await V.changePass(fd.get('o') || '', n, S); setPinHint(true); closeSheet(); toast('PIN changed. ' + bioCap + ' was turned off.'); fillFaceBox(); }
+      try { await flush(); await V.changePass(fd.get('o') || '', n, S); tellOther(); setPinHint(true); closeSheet(); toast('PIN changed. ' + bioCap + ' was turned off.'); fillFaceBox(); }
       catch (e) { toast(e.message); }
     },
     async faceon(fd) {
@@ -2403,7 +2418,7 @@
       try {
         // Anything still waiting to be saved goes first, so it can never land on top of the backup.
         await flush();
-        S = Object.assign(defaultState(), await V.importBackup(ui.pendingBackup, fd.get('p') || ''));
+        S = Object.assign(defaultState(), await V.importBackup(ui.pendingBackup, fd.get('p') || '')); tellOther();
         setPinHint(!V.isAuto() && /^\d{6}$/.test(fd.get('p') || ''));
         ui.pendingBackup = null; closeSheet(); startSession(); toast('Backup restored');
       } catch (e) { toast(e.message || 'Could not restore'); }
@@ -2683,7 +2698,7 @@
       const a = $('#sheet input[name=amount]'); if (a) setTimeout(() => a.focus(), 50);
     },
     goalHist(d) {
-      const g = S.goals[d.k], list = g.contribs.slice().sort((a, c) => (a.date < c.date ? 1 : -1)), pl = d.k === 'gen' ? Object.keys(S.pulled || {}).filter((mk) => S.pulled[mk] > 0).sort().reverse() : [], cv = d.k === 'gen' ? (S.covers || []).slice().sort((a, c) => (a.date < c.date ? 1 : -1)) : [];
+      const g = S.goals[d.k], list = newest(g.contribs), pl = d.k === 'gen' ? Object.keys(S.pulled || {}).filter((mk) => S.pulled[mk] > 0).sort().reverse() : [], cv = d.k === 'gen' ? newest(S.covers || []) : [];
       openSheet(`<h2>${esc(g.name)}</h2>${pl.map((mk) => `<div class="item row"><span>Pulled for ${C.monthName(mk)}<br><b class="r">minus ${fm(S.pulled[mk])}</b></span><button class="btn small danger" data-act="unpull" data-mk="${mk}">Undo</button></div>`).join('')}${cv.map((c) => `<div class="item row"><span>${C.shortDate(c.date || c.ws)} Covered the week of ${C.shortDate(c.ws)}<br><b class="r">minus ${fm(c.amount)}</b></span><button class="btn small danger" data-act="uncover" data-id="${c.id}">Undo</button></div>`).join('')}${list.length ? list.map((c) => `<div class="item row"><span>${C.shortDate(c.date)} ${esc(c.note)}<br><b>${fm(c.amount)}</b></span><button class="btn small danger" data-act="delContrib" data-k="${d.k}" data-id="${c.id}">Delete</button></div>`).join('') : '<p class="muted">No contributions yet.</p>'}<button class="mt14 btn" data-act="closeSheet">Close</button>`);
     },
     delContrib(d) {
@@ -2761,7 +2776,13 @@
     addSub() { billSheet(null, { name: '', amount: '', cat: 'subs', auto: true }); },
     delBill(d) {
       const b = S.bills.find((x) => x.id === d.id); if (!b || !confirm('Delete ' + b.name + '? Past payments stay in your history.')) return;
-      changeBills(() => { S.bills = S.bills.filter((x) => x !== b); }); save(); closeSheet(); render(); toast('Deleted');
+      changeBills(() => { S.bills = S.bills.filter((x) => x !== b); });
+      // Its own type goes too, when nothing was ever paid under it and it has no money left in the budget.
+      const c = S.cats.find((x) => x.id === b.cat && x.kind === 'fixed' && x.custom && x.name === b.name), at0 = (n) => !((n || {})[b.cat] > 0);
+      if (c && !S.bills.some((x) => x.cat === c.id) && !S.expenses.some((e) => e.cat === c.id) && !S.rules.some((r) => r.cat === c.id) && ['school', 'summer'].every((m) => at0(S.budget[m].amounts)) && Object.keys(S.monthNotes || {}).every((mk) => mk >= C.monthKey(C.today()) || at0(S.monthNotes[mk].amounts))) {
+        S.cats = S.cats.filter((x) => x !== c); ['school', 'summer'].forEach((m) => { delete S.budget[m].amounts[c.id]; });
+      }
+      save(); closeSheet(); render(); toast('Deleted');
     },
     // household
     addHh() { S.household.items.push({ id: uid(), name: 'New bill', amount: 0 }); save(); render(); },
@@ -2826,7 +2847,7 @@
     erase() {
       if (!confirm('Erase all data on this device? This cannot be undone.')) return;
       if (!confirm('Really erase everything? Make sure you have a backup.')) return;
-      V.wipe().then(() => { S = null; ui = { tab: 'home', bview: 'week', wOff: 0, mk: null, more: null, imp: null, bmk: null, rmk: null, hist: 40, lastCat: 'food', pendingBackup: null }; showLock(); });
+      V.wipe().then(() => { tellOther(); S = null; ui = { tab: 'home', bview: 'week', wOff: 0, mk: null, more: null, imp: null, bmk: null, rmk: null, hist: 40, lastCat: 'food', pendingBackup: null }; showLock(); });
     }
   };
 
@@ -3138,8 +3159,14 @@
     if (document.hidden) { hiddenAt = Date.now(); await flush(); }
     else if (S && hiddenAt && Date.now() - hiddenAt > MIN5 && !V.isAuto()) lock();
     else if (S && hiddenAt && (Date.now() - hiddenAt > MIN5 || C.today() !== shownDay)) resumed();
-    if (!document.hidden) checkUpdate();
+    if (!document.hidden) { checkUpdate(); storeOk(); }
   });
+  // iPhones sometimes cut an app off from its saved data while it is in the background, and then nothing you log can be saved
+  // until it is opened again. So the app checks when you come back, and opens again by itself while there is nothing to lose.
+  async function storeOk() {
+    if (!S || !V.isUnlocked()) return;
+    try { await V.exists(); } catch (e) { if (!dirty && !$('#sheet').innerHTML) location.reload(); }
+  }
   window.addEventListener('online', () => checkUpdate(true));
   setInterval(() => { if (!document.hidden) checkUpdate(); }, 30 * 60 * 1000);
   window.addEventListener('pagehide', () => { hiddenAt = hiddenAt || Date.now(); flush(); });
@@ -3204,10 +3231,11 @@
       if (!nw) return done('You have the newest version');
       if (btn) btn.textContent = 'Downloading';
       await new Promise((res) => {
-        const t = setTimeout(res, 15000);
+        const t = setTimeout(res, 30000);
         const ok = () => { if (nw.state === 'activated' || nw.state === 'redundant') { clearTimeout(t); res(); } };
         nw.addEventListener('statechange', ok); ok();
       });
+      if (nw.state !== 'activated') return done('The new version is not ready yet. Try again in a few minutes.');
       try { sessionStorage.setItem('moneyUpdated', JSON.stringify({ tab: ui.tab, more: ui.more })); } catch (e) {}
       location.reload();
     } catch (e) { done('Could not check right now. Try again with internet.'); }
@@ -3940,7 +3968,7 @@
     if (!S.accounts.length) return h + card('', '<p class="muted">Add your cards and accounts first in Cards and balances.</p><button class="mt8 btn" data-act="openMore" data-v="cards">Cards and balances</button>');
     h += card('How it works', `<p class="muted">Open your bank app. For each account, type the balance it shows right now. For a credit card, type what you owe. The app shows if it agrees.${S.autoBal ? '' : ' Automatic balances are off, so the app only knows the numbers you typed in Cards and balances.'}</p>${S.balCheck === mk ? '<p class="small g mt8">You already did this month\'s check.</p>' : ''}`);
     h += S.accounts.map((a) => {
-      const recent = S.expenses.filter((e) => e.account === a.id && DATE_RE.test(e.date || '') && e.date >= C.addDays(t, -14) && e.date <= t).sort((x, y) => (x.date < y.date ? 1 : -1)).slice(0, 8);
+      const recent = newest(S.expenses.filter((e) => e.account === a.id && DATE_RE.test(e.date || '') && e.date >= C.addDays(t, -14) && e.date <= t)).slice(0, 8);
       return card(esc(a.name) + (a.last4 ? ' ' + esc(a.last4) : ''), `<div class="row item"><span>The app says</span><b>${a.balance < 0 ? '-' : ''}${fm(a.balance || 0)}${a.type === 'card' ? ' owed' : ''}</b></div><label class="f">${a.type === 'card' ? 'Your card app says you owe' : 'Your bank app says'}</label><input type="text" inputmode="decimal" data-rc="${a.id}" autocomplete="off" placeholder="0.00" value="${esc(ui.rc && ui.rc[a.id] != null ? ui.rc[a.id] : '')}"><div id="rcd_${a.id}">${rcDiff(a)}</div>` +
         (recent.length ? `<details class="more mt8"><summary>Last 2 weeks on this account <span class="muted small">to find a difference</span></summary>${recent.map(expRow).join('')}</details>` : ''));
     }).join('');

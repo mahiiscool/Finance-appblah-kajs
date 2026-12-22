@@ -6,7 +6,7 @@ The in app What's new page (More tab) reads `changelog.json`. With every commit 
 1. Add a new object at the TOP of `changelog.json` with `v` one higher than the current highest, today's `date` (YYYY-MM-DD), a short `title`, and `items`.
 2. Each item has `type` (`new`, `fix`, or `change`) and `text` in plain, casual language a non coder understands.
 3. Never use dashes or hyphens in the text.
-4. Bump the `CACHE` version in `sw.js`.
+4. Run `node tests/set-version.mjs`. It writes the new version into `sw.js`, `index.html`, `styles.css`, `core.js` and `app.js`. The phone only opens the copy saved with a version, so without this nobody gets the change, and a file with the wrong version stops the update.
 
 Several small changes on the same day can share one entry.
 5. Lines only about Mahi's own budget (his numbers, Mom, Dad) get `"who": "mahi"` so other people never see them. An entry whose title is Mahi only gets a `"titleAll"` for everyone else.

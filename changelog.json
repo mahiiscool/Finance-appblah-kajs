@@ -1,5 +1,44 @@
 [
   {
+    "v": 73,
+    "date": "2026-12-22",
+    "title": "Opens faster, and safer updates",
+    "items": [
+      {
+        "type": "change",
+        "text": "The app opens right away now, even with slow or no internet. It uses the copy saved on your phone, and a new version comes in when you tap Update, or the next time you open it."
+      },
+      {
+        "type": "fix",
+        "text": "An update can no longer mix old and new pieces of the app when your internet is slow."
+      },
+      {
+        "type": "fix",
+        "text": "If the app is open in two places, like two tabs, one can no longer save old data over what you logged in the other."
+      },
+      {
+        "type": "fix",
+        "text": "Editing the note or price of an old purchase no longer throws off a card or checking balance after you turned balances off and on."
+      },
+      {
+        "type": "fix",
+        "text": "Importing a screenshot no longer counts your balance, a total or a refund as spending. It also reads dates like Today and 12/18, and names that sit above the amount."
+      },
+      {
+        "type": "fix",
+        "text": "Deleting a bill you never paid also removes the spending type it made, so your lists stay clean."
+      },
+      {
+        "type": "fix",
+        "text": "Purchases from the same day now always list the last one you logged first. In reports the order used to be random."
+      },
+      {
+        "type": "fix",
+        "text": "iPhones sometimes cut an app off from its saved data while it sits in the background. The app now notices when you come back and reopens itself, so what you log next is saved."
+      }
+    ]
+  },
+  {
     "v": 72,
     "date": "2026-12-22",
     "title": "Bank imports and reports fixed",
