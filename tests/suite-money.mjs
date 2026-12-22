@@ -1,4 +1,4 @@
-// Money safety: Paid from, Check my numbers, whole cents, balance check, imports during a trip.
+// Money safety: Paid from, Check my numbers, whole cents, balance check, imports.
 import { start, ev, sleep, shot, check, click, text, toastText, saved, fresh, setVal, finish, day, mAgo, today } from './cdp.mjs';
 const X = (id, date, amount, extra) => Object.assign({ id, date, amount, cat: 'food', note: 'Lunch ' + id, account: 'chk', source: 'manual' }, extra || {});
 const base = (extra) => Object.assign({ persona: 'blank', setupDone: true, setupV: 2, tourDone: true, logSeen: 999, lastBackup: today, expenses: [X('ok', day(-2), 10)] }, extra);
@@ -6,7 +6,7 @@ await start();
 // Paid from: one choice only
 await fresh(base({}));
 await click('.addtab');
-check(await ev(`document.querySelectorAll('#sheet input[name=src]').length`) === 4 && await ev(`document.querySelector('#sheet input[name=src][value=budget]').checked`), 'new purchase: 4 choices, My budget picked');
+check(await ev(`document.querySelectorAll('#sheet input[name=src]').length`) === 3 && await ev(`document.querySelector('#sheet input[name=src][value=budget]').checked`), 'new purchase: 3 choices, My budget picked');
 check(!(await ev(`!!document.querySelector('#sheet input[name=oneTime], #sheet input[name=trip], #sheet input[name=household]')`)), 'old separate boxes are gone');
 await ev(`document.querySelector('#sheet input[name=amount]').value='25'`); await click('#sheet input[name=src][value=sav]'); await click('#sheet button[type=submit]');
 let S = await saved(); let e = S.expenses.find((x) => x.amount === 25);
@@ -72,7 +72,7 @@ check(S.accounts[0].balance === 90 && S.accounts[1].balance === 50 && S.balLog.l
 check(/Off by \$10\.00/.test(await text()) && /Matched/.test(await text()), 'past checks shown');
 // End of month reminder opens the balance check (only shows from the 25th)
 if (+today.slice(8) >= 25) { await fresh(base({ accounts: [{ id: 'chk', name: 'Checking', last4: '', type: 'checking', balance: 1 }] })); check(/Check balances/.test(await text()), 'month end reminder points to balance check'); }
-// A bank import dated during a trip counts as trip spending
+// A trip saved before trip mode went away never pulls a bank import out of the budget
 await fresh(base({ trips: [{ id: 't', name: 'Trip', start: day(-3), end: day(2), budget: 300, seen: false }], accounts: [{ id: 'chk', name: 'Checking', last4: '', type: 'checking', balance: 0 }] }));
 await click('[data-act=tab][data-t=more]'); await click('[data-act=openMore][data-v=import]');
 const csv = `Date,Description,Amount\n${day(-1)},TACO SHOP,-18.25\n${day(-9)},GAS STATION,-30.00\n`;
@@ -82,5 +82,5 @@ if (await ev(`!!document.querySelector('form[data-form=csvmap]')`)) { await clic
 await ev(`document.querySelectorAll('[data-f=on]').forEach(c=>{ if(!c.checked){ c.checked=true; c.dispatchEvent(new Event('change',{bubbles:true})); } })`); await sleep(300);
 await click('[data-act=impSave]'); S = await saved();
 const taco = S.expenses.find((x) => /TACO/.test(x.note)), gas = S.expenses.find((x) => /GAS/.test(x.note));
-check(taco && taco.fromTrip && gas && !gas.fromTrip, 'imported purchase during the trip is trip spending, one before it is not');
+check(taco && !taco.fromTrip && gas && !gas.fromTrip, 'imported purchases during a saved trip count in the budget');
 finish();

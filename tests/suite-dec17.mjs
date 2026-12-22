@@ -37,22 +37,14 @@ await click('[data-act=tab][data-t=more]'); await click('[data-act=openMore][dat
 let tx = await flat();
 check(/Last month was only partly tracked/.test(tx) && !/more than last month/.test(tx), 'partly tracked last month is not compared');
 
-// 4. Changing Pay it back over keeps past weeks as they were
+// 4. The choice to spread overspending is gone, and weeks from back then keep the limits they had
 {
-  const w1 = day(-dow - 14), w2 = day(-dow - 7);
-  await fresh(base({ overCarryInit: true, overCarry: true, overSettle: false, overSince: w1, overSpread: 1, expenses: [X('a', w1, 120)] }));
-  await click('[data-act=tab][data-t=more]');
-  await ev(`(()=>{const b=[...document.querySelectorAll('[data-act=openMore]')].find(e=>e.dataset.v==='budgetEdit'); if(b) b.click();})()`);
-  await new Promise((r) => setTimeout(r, 300));
-  const hasSel = await ev(`!!document.querySelector('select[data-path=overSpread]')`);
-  if (hasSel) {
-    await setVal('select[data-path=overSpread]', '3');
-    const S = await saved();
-    check(S.overSpread === 3 && Array.isArray(S.spreadHist) && S.spreadHist.some((h) => h.v === 1 && h.until === day(-dow)), 'old spread is remembered for past weeks');
-    await click('[data-act=tab][data-t=home]');
-    tx = await flat();
-    check(/\$0\.00 under/.test(tx) && !/\$40\.00 under/.test(tx), 'last week keeps the limit it had (paid back in one week)');
-  } else check(false, 'Pay it back over choice not found');
+  const w1 = day(-dow - 14);
+  await fresh(base({ overCarryInit: true, overCarry: true, overSettle: false, overSince: w1, overSpread: 3, expenses: [X('a', w1, 120)] }));
+  const S = await saved();
+  check(S.overSpread === undefined && S.spreadHist.length === 1 && S.spreadHist[0].v === 3 && S.spreadHist[0].until === day(7 - dow), 'the old choice is kept for weeks up to this one only');
+  await click('[data-act=tab][data-t=more]'); await click('[data-act=openMore][data-v=budgetEdit]');
+  tx = await flat(); check(!/Pay it back over/.test(tx) && /Take overspending out of next week/.test(tx), 'Budget and income has one overspending switch');
 }
 
 // 5. Rollover does not carry into the new month days of a week (only checkable when this week started last month)

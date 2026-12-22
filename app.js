@@ -43,7 +43,7 @@
   function defaultState() {
     const amounts = { gas: 150, insurance: 200, flexpay: 53.66, dad: 136.82, phone: 54, gym: 25, haircut: 42, subs: 41.99, food: 0, fun: 0, shop: 0, amazon: 0, other: 0 };
     return {
-      v: 1, persona: 'mahi', mode: 'school', extras: {}, oil: { cars: [], logs: [] }, homeLayout: null, wish: [], yearly: [], trips: [],
+      v: 1, persona: 'mahi', mode: 'school', extras: {}, oil: { cars: [], logs: [] }, homeLayout: null, wish: [], yearly: [],
       cats: [
         { id: 'gas', name: 'Gas', kind: 'fixed' }, { id: 'insurance', name: 'Car insurance', kind: 'fixed' },
         { id: 'flexpay', name: 'Flex pay', kind: 'fixed' }, { id: 'dad', name: "Dad's payment", kind: 'fixed' },
@@ -111,7 +111,7 @@
   }
 
   // Switching to a blank budget keeps everything you logged. Only the budget, bills, preloaded rules, and goal targets start over.
-  const KEEP = ['expenses', 'ious', 'accounts', 'paychecks', 'transfers', 'covers', 'pulled', 'incomeFix', 'leftover', 'lastBackup', 'lastImport', 'csvMap', 'setupDone', 'paySource', 'lastAccount', 'dismissed', 'tourDone', 'logSeen', 'autoBal', 'balSince', 'balCheck', 'poolSpend', 'spendTypes', 'overCarryInit', 'overCarry', 'overSince', 'overSpread', 'spreadHist', 'summerByPay', 'cardBudget', 'rollover', 'rollSince', 'overSettle', 'crossSince', 'shortFromSav', 'extras', 'oil', 'homeLayout', 'balLog', 'wish', 'yearly', 'trips'];
+  const KEEP = ['expenses', 'ious', 'accounts', 'paychecks', 'transfers', 'covers', 'pulled', 'incomeFix', 'leftover', 'lastBackup', 'lastImport', 'csvMap', 'setupDone', 'paySource', 'lastAccount', 'dismissed', 'tourDone', 'logSeen', 'autoBal', 'balSince', 'balCheck', 'poolSpend', 'spendTypes', 'overCarryInit', 'overCarry', 'overSince', 'overSpread', 'spreadHist', 'summerByPay', 'cardBudget', 'rollover', 'rollSince', 'overSettle', 'crossSince', 'shortFromSav', 'extras', 'oil', 'homeLayout', 'balLog', 'wish', 'yearly', 'trips', 'timeOff', 'trackV'];
   function blankKeep(old) {
     const s = blankState(), pre = defaultState().rules.map((r) => r.match + '|' + r.cat);
     KEEP.forEach((k) => { if (old[k] !== undefined) s[k] = old[k]; });
@@ -205,14 +205,8 @@
     if (h) for (const x of h) if (ws < x.until) return x.v;
     return cur;
   }
-  // How many weeks an overspend is paid back over, for one week. A new choice starts with the week you change it, so past weeks keep theirs.
-  function spreadAt(ws) { const h = S.spreadHist; if (h) for (const x of h) if (ws < x.until) return x.v; return S.overSpread || 1; }
-  function setSpread(v) {
-    v = Math.max(1, Math.min(4, Math.round(Math.abs(C.num(v))) || 1)); const old = S.overSpread || 1; if (old === v) return;
-    const w = C.weekStart(C.today()), h = (S.spreadHist = S.spreadHist || []);
-    if (!h.some((x) => x.until >= w)) h.push({ until: w, v: old });
-    S.overSpread = v;
-  }
+  // Overspending comes out of the next week. Until Dec 2026 it could be spread over up to 4 weeks. Weeks from back then keep the limits they had (spreadHist).
+  function spreadAt(ws) { const h = S.spreadHist; if (h) for (const x of h) if (ws < x.until) return x.v; return 1; }
   function setFoodWeek(m, v) {
     const b = S.budget[m]; if (!b) return;
     v = C.round2(Math.abs(C.num(v))); const old = b.foodWeek || 0; if (old === v) return;
@@ -355,10 +349,9 @@
   function modeOfWeek(ws) { const sat = C.addDays(ws, 6), mk = C.monthKey(ws), l = (S.modeLog || []).filter((x) => (x.d ? x.d <= sat : x.mk <= mk)).sort((a, c) => (a.mk < c.mk ? -1 : 1)); return l.length ? l[l.length - 1].mode : S.mode; }
   // A month where you changed jobs has two kinds of paychecks, so there is no usual amount to compare it with.
   const switchedIn = (mk) => (S.modeLog || []).some((x) => x.mk === mk) && modeFor(mk) !== modeFor(C.shiftMonthKey(mk, -1));
-  // Time off: a month where you expect less pay than usual, with the gap covered from savings.
-  const offOf = (mk) => (S.timeOffOn ? (S.timeOff || {})[mk] : undefined);
+  // Time off you wrote down on the Trackers tab. Only notes: no money number may ever read this.
+  const offOf = (mk) => (S.timeOff || {})[mk];
   const usualPay = (mk) => incomeOf(modeFor(mk), budgetFor(mk), freqFor(mk));
-  const expectPay = (mk) => (offOf(mk) ? offOf(mk).income : usualPay(mk));
   const loggedPay = (mk) => C.round2(sum((S.paychecks || []).filter((x) => C.monthKey(x.date) === mk), (x) => x.amount));
   // Paydays still to come this month. A payday counts as come once a paycheck is logged within 3 days of it,
   // and one that has passed with no paycheck is missed, so it is not counted as money still coming until you log it.
@@ -370,16 +363,16 @@
   }
   function monthIncome(mk) {
     const fix = (S.incomeFix || {})[mk]; if (typeof fix === 'number') return fix;
-    const p = loggedPay(mk), est = expectPay(mk);
+    const p = loggedPay(mk), est = usualPay(mk);
     // This month: never more than your usual, and less when a payday went by with no paycheck.
-    if (mk === C.monthKey(C.today()) && !offOf(mk)) { const a = payAhead(mk); if (a) return C.round2(Math.min(Math.max(p, est), p + a.amt)); }
+    if (mk === C.monthKey(C.today())) { const a = payAhead(mk); if (a) return C.round2(Math.min(Math.max(p, est), p + a.amt)); }
     if (mk >= C.monthKey(C.today())) return Math.max(p, est);
     return p > 0 ? p : est;
   }
   function incomeNote(mk) {
     if (typeof (S.incomeFix || {})[mk] === 'number') return 'You set this month\'s income.';
-    const p = loggedPay(mk), est = expectPay(mk), what = offOf(mk) ? 'the ' + fm(est) + ' you expect with time off' : 'your usual ' + fm(est);
-    const a = mk === C.monthKey(C.today()) && !offOf(mk) ? payAhead(mk) : null;
+    const p = loggedPay(mk), est = usualPay(mk), what = 'your usual ' + fm(est);
+    const a = mk === C.monthKey(C.today()) ? payAhead(mk) : null;
     if (a && p + a.amt < Math.max(p, est)) {
       const pl = (n) => n + ' payday' + (n === 1 ? '' : 's');
       return `${p > 0 ? fm(p) + ' logged so far' : 'No paycheck logged yet'}${a.n ? `. Counting ${pl(a.n)} still to come at about ${fm(a.per)} each` : ''}.${a.missed ? ` ${pl(a.missed)} this month had no paycheck logged, so ${a.missed === 1 ? 'it is' : 'they are'} not counted.` : ''}`;
@@ -430,7 +423,7 @@
     // What you moved to savings after the month ended left checking too. If the month then turns out to have cost more, that much comes back.
     const sent = done ? LO().moved[mk] || 0 : 0;
     const planShort = C.round2(Math.max(0, need + moved + yrm - made)), realShort = C.round2(Math.max(0, out + moved + yrm - made));
-    const pull = done ? realShort : planShort, pulled = C.round2(((S.pulled || {})[mk] || 0) + ((offOf(mk) || {}).moved || 0) + coverIn(mk));
+    const pull = done ? realShort : planShort, pulled = C.round2(((S.pulled || {})[mk] || 0) + coverIn(mk));
     return { done, plan, ahead, covered: coverIn(mk), made, typed, noPay: !typed && got === 0, bills, weekly, days: dim(mk), need, pull, pulled, still: C.round2(Math.max(0, done ? out + moved + yrm + sent - made - pulled : pull - pulled)),
       out, billsPaid, logged: C.round2(out - billsPaid), moved, yrm, sent, realShort, planShort, checks: days ? days.length : null, per, expected, missed };
   }
@@ -470,17 +463,10 @@
   // A month you already moved money for, and then logged something else in.
   const sentWord = (co) => `changed after you moved ${fm(co.sent)} to savings.`;
   const leftWord = (mk) => { const co = closeOut(mk), nm = C.monthName(mk), v = fm(leftToMove(mk)); return co.sent ? `${nm} ${sentWord(co)} It left you ${v} more.` : `${nm} left you ${v}${co.moved ? ' more, on top of what you saved on payday' : ''}.`; };
-  function offPlan(mk) {
-    const o = offOf(mk); if (!o) return null;
-    const bills = fixedMonth(mk), usual = usualPay(mk), expect = o.income, plan = monthBudget(mk);
-    const done = mk < C.monthKey(C.today()), inc = monthIncome(mk), out = monthOut(mk);
-    return { usual, expect, bills, weekly: monthPlan(mk), plan, missPlan: C.round2(Math.max(0, usual - expect)), fromSavPlan: C.round2(Math.max(0, plan - expect)),
-      inc, out, missed: C.round2(Math.max(0, usual - inc)), short: C.round2(Math.max(0, out - inc)), done, moved: o.moved || 0, note: o.note || '' };
-  }
   function monthOverNote(mk, done) {
     const o = monthOver(mk); if (!o.over) return '';
     if (o.lv >= 0) return `<p class="small y">${fm(o.over)} over on weekly money this month. It ${done ? 'came' : 'is coming'} out of your savings${done ? '' : ', so you will save that much less'}.</p>`;
-    return `<p class="small r">${fm(o.over)} over on weekly money, and you spent ${fm(o.short)} more than your income of ${fm(o.inc)}.${offOf(mk) || S.shortFromSav !== false ? ' Savings covers the gap, so nothing carries into next month.' : S.overCarry && S.overSettle !== false ? ' The part savings could not cover carries into next month.' : ''}</p>`;
+    return `<p class="small r">${fm(o.over)} over on weekly money, and you spent ${fm(o.short)} more than your income of ${fm(o.inc)}.${S.shortFromSav !== false ? ' Savings covers the gap, so nothing carries into next month.' : S.overCarry && S.overSettle !== false ? ' The part savings could not cover carries into next month.' : ''}</p>`;
   }
   // Mid month, under the plan so far does not mean the month ends under it.
   function weekPaceNote(mk, o) {
@@ -643,7 +629,7 @@
   const coverTot = () => C.round2(sum(S.covers || [], (c) => c.amount));
   // Covers count in the month you moved the money.
   const coverIn = (mk) => C.round2(sum((S.covers || []).filter((c) => C.monthKey(c.date || c.ws) === mk), (c) => c.amount));
-  const pulledTot = () => C.round2(sum(Object.values(S.pulled || {})) + sum(Object.values(S.timeOff || {}), (o) => (o && o.moved) || 0));
+  const pulledTot = () => C.round2(sum(Object.values(S.pulled || {})));
   function goalTotal(k) {
     const g = S.goals[k];
     let t;
@@ -810,7 +796,7 @@
     if (!base || (!rs && !os) || noLimit(ws)) return C.round2(base + cov);
     let w = rs && os ? (rs < os ? rs : os) : rs || os; const early = C.addDays(ws, -84); if (w < early) w = early;
     let carry = 0, prevMk = null, cross = 0;
-    // Overspending can be spread over the next 1 to 4 weeks. Each week it takes back an equal share of what is still owed,
+    // Overspending comes out of the next week (N is 1). Older weeks could spread it over up to 4 weeks: each week took back an equal share of what is still owed,
     // never more than half of that week's spending money. Going over again spreads the new total again. What cannot be paid
     // back that way inside the weeks chosen is dropped here, because savings covers it.
     const NN = (x) => (S.overCarry ? Math.max(1, Math.min(4, Math.round(spreadAt(x)))) : 1); let N = NN(w), k = N;
@@ -822,7 +808,7 @@
         // Overspending from days already in the new month belongs to the new month, so it always carries.
         const own = Math.min(cross, Math.max(0, -carry)), before = C.round2(carry + own); carry = before;
         if (carry > 0) carry = 0;
-        else if (carry < 0 && S.overSettle !== false) { const lv = leftoverOf(prevMk); carry = lv >= 0 || offOf(prevMk) || S.shortFromSav !== false ? 0 : Math.max(carry, lv); }
+        else if (carry < 0 && S.overSettle !== false) { const lv = leftoverOf(prevMk); carry = lv >= 0 || S.shortFromSav !== false ? 0 : Math.max(carry, lv); }
         lastDrop = before !== carry ? { before, after: carry } : null;
         carry = C.round2(carry - own);
       }
@@ -895,12 +881,12 @@
     switch (ui.tab) {
       case 'home': body = Home(); break;
       case 'budget': body = BudgetTab(); break;
-      case 'ious': body = extraOn('ious') ? IOUs() : Home(); break;
+      case 'ious': body = extraOn('ious') ? Trackers() : Home(); break;
       case 'goals': body = Goals(); break;
       default: body = More();
     }
     if (updateReady && !ui.updLater) body = UPDBAR + body;
-    const tabs = [['home', 'Home', ICON.home], ['budget', 'Budget', ICON.chart], ['add'], ['ious', 'IOUs', ICON.people], ['goals', 'Goals', ICON.target], ['more', 'More', ICON.more]].filter((x) => x[0] !== 'ious' || extraOn('ious'));
+    const tabs = [['home', 'Home', ICON.home], ['budget', 'Budget', ICON.chart], ['add'], ['ious', 'Trackers', ICON.people], ['goals', 'Goals', ICON.target], ['more', 'More', ICON.more]].filter((x) => x[0] !== 'ious' || extraOn('ious'));
     $('#app').innerHTML = `<div class="screen">${body}</div>` +
       `<nav class="tabbar">${tabs.map((t) => t[0] === 'add' ? '<button class="addtab" data-act="add" aria-label="Add expense"><span class="plus">+</span><span>Add</span></button>' : `<button class="${ui.tab === t[0] ? 'on' : ''}" data-act="tab" data-t="${t[0]}">${t[0] === 'more' && logUnread() ? '<i class="ndot"></i>' : ''}${t[2]}<span>${t[1]}</span></button>`).join('')}</nav>`;
     applyWidths();
@@ -948,8 +934,8 @@
     if (pays.length) {
       // The latest payday that has passed since your last logged paycheck. No paycheck hides that one payday for good.
       const per = DAYS_PER[payFreq()] || 14, n = Math.floor((C.daysBetween(pays[pays.length - 1], t) - 1) / per);
-      const next = n >= 1 ? C.addDays(pays[pays.length - 1], n * per) : null, nm = next && C.monthKey(next), off = next && offOf(nm);
-      if (next && !(off && loggedPay(nm) >= off.income) && !(nm < mk && typeof (S.incomeFix || {})[nm] === 'number')) add('pay' + next, `Your paycheck was due around ${C.shortDate(next)}. Log it so your savings stay right.`, 'paycheck', 'Log it', { date: next }, '', 'No paycheck');
+      const next = n >= 1 ? C.addDays(pays[pays.length - 1], n * per) : null, nm = next && C.monthKey(next);
+      if (next && !(nm < mk && typeof (S.incomeFix || {})[nm] === 'number')) add('pay' + next, `Your paycheck was due around ${C.shortDate(next)}. Log it so your savings stay right.`, 'paycheck', 'Log it', { date: next }, '', 'No paycheck');
     }
     // close out last month: find out if you came up short and how much to pull from savings
     doneMonths().forEach((last) => {
@@ -958,10 +944,6 @@
       else if (co.still >= 1 && co.sent) add('co' + last + co.pulled, `${nm} ${sentWord(co)} You made ${fm(co.made)} and spent ${fm(co.out)}, so pull ${fm(co.still)} back from savings.${coverWord(last)}`, 'pullSav', 'I pulled it', { mk: last, amt: co.still }, 'y');
       else if (co.still >= 1) add('co' + last + co.pulled, `Close out ${nm}: you made ${fm(co.made)}${co.missed ? ' (' + fm(co.missed) + ' less than your usual paychecks)' : ''}${co.moved ? ', saved ' + fm(co.moved) + ' of it on payday,' : ''}${co.yrm ? ' set aside ' + fm(co.yrm) + ' for yearly costs,' : ''} and spent ${fm(co.out)}. Pull ${fm(co.still)} from savings.${coverWord(last)}`, 'pullSav', 'I pulled it', { mk: last, amt: co.still }, 'y');
     });
-    // time off planned for this month: money to move from savings ahead of time
-    [mk].forEach((m) => { const op = offPlan(m); if (!op || m < lo.start) return;
-      const need = C.round2((op.done ? op.short : Math.max(op.short, op.fromSavPlan)) - op.moved - coverIn(m));
-      if (need >= 1) add('off' + m + op.moved, `${C.monthName(m)}${op.note ? ' (' + esc(op.note) + ')' : ''}: ${op.done ? 'came up' : 'is about'} ${fm(need)} short. Move it from savings to checking when you need it.`, 'offMoved', 'I moved it', { mk: m, amt: need }, 'y'); });
     // bills past their due day that are not checked off
     const late = S.bills.filter((b) => billLate(b, mk, t));
     late.slice(0, 4).forEach((b) => add('late' + b.id + mk, `<b>${esc(b.name)}</b> (${fm(b.amount)}) was due ${C.shortDate(dueDate(mk, b.day))} and is not checked off.`, 'billPayNow', 'Paid it', { id: b.id }, 'r', 'See bills', 'openMore', { v: 'bills' }));
@@ -970,9 +952,6 @@
     const ins = S.goals.ins;
     if (ins.due) { const dd = C.daysBetween(t, ins.due), paid = S.expenses.some((e) => e.fromFund && e.date >= C.addMonths(ins.due, -1));
       if (dd <= 14 && !paid) add('ins' + ins.due, dd < 0 ? `Car insurance was due ${C.shortDate(ins.due)}. Log the payment from the fund.` : `Car insurance is due ${C.shortDate(ins.due)}${dd === 0 ? ', today' : ', in ' + dd + ' day' + (dd === 1 ? '' : 's')}. Log it from the fund when you pay.`, 'insPaySheet', 'I paid it', {}, dd < 0 ? 'r' : 'y'); }
-    // people who owe you for a while
-    const owed = extraOn('ious') ? S.ious.filter((i) => !i.settled && i.dir === 'owedToMe' && C.daysBetween(i.date, t) > 14) : [];
-    if (owed.length) add('iou' + mk + owed.length, `Unpaid for over 2 weeks: ${owed.map((i) => esc(i.person) + ' ' + fm(remaining(i))).slice(0, 3).join(', ')}${owed.length > 3 ? ' and more' : ''}. Ask, settle, or forgive.`, 'tab', 'IOUs', { t: 'ious' });
     // last month's leftover not moved to savings yet
     doneMonths().forEach((last) => { const ltm = leftToMove(last); if (ltm) add('lo' + last, `${leftWord(last)} Move it to savings.${coverWord(last)}`, 'moveLeftover', 'I moved it', { mk: last }, 'g'); });
     // nothing logged lately
@@ -989,9 +968,8 @@
     return card('To do', items.map((x) => `<div class="item"><p class="${x.cls || ''}">${x.text}</p><div class="btns"><button class="btn small primary" data-act="${x.act}" ${Object.entries(x.data).map(([k, v]) => `data-${k}="${esc(String(v))}"`).join(' ')}>${x.btn}</button>${x.skip ? `<button class="btn small" data-act="${x.skipAct || 'todoSkip'}" ${x.skipAct ? Object.entries(x.skipData || {}).map(([k, v]) => `data-${k}="${esc(String(v))}"`).join(' ') : `data-k="${esc(x.k)}"`}>${x.skip}</button>` : ''}<button class="btn small" data-act="todoLater" data-k="${esc(x.k)}">Later</button></div></div>`).join(''));
   }
   // ---------- Home layout: which cards show on Home, and in what order ----------
-  const HOME_DEFAULT = ['trip', 'week', 'gas', 'todo', 'oil', 'sunday', 'setup', 'cardwarn', 'cardpay', 'recent', 'bills', 'savings', 'owed', 'nextbill', 'streak', 'links'];
+  const HOME_DEFAULT = ['week', 'gas', 'todo', 'oil', 'sunday', 'setup', 'cardwarn', 'cardpay', 'recent', 'bills', 'savings', 'nextbill', 'streak', 'links'];
   const HOME_NAMES = {
-    trip: ['Trip mode', 'Shows before and during a trip, and a recap after'],
     week: ['Spending money this week', 'The ring and what you have left to spend'],
     cardpay: ['Card payoff', 'What to pay on cards you are paying off and what you still save after'],
     gas: ['Gas this month', 'Fill ups and your gas budget'],
@@ -1003,7 +981,6 @@
     recent: ['Recent weeks', 'How the last 4 weeks went'],
     bills: ['Bills this month', 'How many bills are paid'],
     savings: ['Savings', 'Your goals and savings'],
-    owed: ['Owed to me', 'Money friends owe you'],
     nextbill: ['Next bill due', 'The next bill coming up'],
     streak: ['Takeout streak', 'Days since your last food purchase'],
     links: ['Can I afford this and Reports', 'Two shortcut buttons']
@@ -1031,7 +1008,6 @@
     h += oilAlertCard();
     h += newsCard();
     const sec = {
-      trip: () => tripHomeCard(),
       week: () => {
         let h = '';
       if (byPay()) h += payHero(); else
@@ -1056,8 +1032,7 @@
       sunday: () => {
         let h = '';
       if (new Date().getDay() === 0 && !S.dismissed['sun' + t]) {
-        const open = S.ious.filter((i) => !i.settled).length;
-        h += card('Sunday review', `<p class="med">Review the week and settle up</p>${(() => { const w = pastWeeks(1)[0]; return w && w.free ? `<p>Last week: ${fm(w.sp)} of spending money.</p>` : w ? `<p class="${w.sp > w.lim ? 'r' : 'g'}">Last week: ${fm(w.sp)} of ${fm(w.lim)}, ${fm(Math.abs(w.lim - w.sp))} ${w.sp > w.lim ? 'over' : 'under'}.</p>` : ''; })()}${extraOn('ious') ? `<p class="muted">${open ? open + ' open IOU' + (open === 1 ? '' : 's') + ' to look at.' : 'No open IOUs.'}</p>` : ''}<div class="btns"><button class="btn" data-act="sundayWeek">Last week's report</button>${extraOn('ious') ? '<button class="btn" data-act="sundayIous">IOUs</button>' : ''}</div><button class="mt btn" data-act="dismissSun">Dismiss</button>`, 'note');
+        h += card('Sunday review', `<p class="med">Review the week</p>${(() => { const w = pastWeeks(1)[0]; return w && w.free ? `<p>Last week: ${fm(w.sp)} of spending money.</p>` : w ? `<p class="${w.sp > w.lim ? 'r' : 'g'}">Last week: ${fm(w.sp)} of ${fm(w.lim)}, ${fm(Math.abs(w.lim - w.sp))} ${w.sp > w.lim ? 'over' : 'under'}.</p>` : ''; })()}<div class="btns"><button class="btn" data-act="sundayWeek">Last week's report</button></div><button class="mt btn" data-act="dismissSun">Dismiss</button>`, 'note');
       }
         return h;
       },
@@ -1102,13 +1077,6 @@
       savings: () => {
         let h = '';
       h += savingsCard();
-        return h;
-      },
-      owed: () => {
-        let h = '';
-      const owed = extraOn('ious') ? S.ious.filter((i) => !i.settled && i.dir === 'owedToMe') : [];
-      const od = owed.filter((i) => C.daysBetween(i.date, t) > 14).length;
-      if (owed.length) h += card('Owed to me', `<p class="big">${fm(sum(owed, remaining))}</p><p class="${od ? 'r' : 'muted'}">${od ? od + ' unpaid for over 14 days' : owed.length + ' open'}</p>`);
         return h;
       },
       nextbill: () => {
@@ -1193,18 +1161,8 @@
         if (co.still >= 1) inner += `<button class="mt8 btn small" data-act="pullSav" data-mk="${mk}" data-amt="${co.still}">I pulled ${fm(co.still)}</button>`;
       }
       if (co.done && !co.noPay && !co.sent && Math.max(co.planShort, co.pull) >= 0.01 && Math.abs(co.planShort - co.pull) >= 1) inner += `<p class="muted small mt8">The plan needed ${fm(co.need)}. You spent ${co.out < co.need ? fm(co.need - co.out) + ' less' : fm(co.out - co.need) + ' more'} than that, so you pull ${co.pull < co.planShort ? 'less' : 'more'} than the plan would say.</p>`;
-      inner += `<div class="btns mt8"><button class="btn small" data-act="fixIncome" data-mk="${mk}">Set this month's income</button>${S.timeOffOn ? `<button class="btn small" data-act="offSheet" data-mk="${mk}">${offOf(mk) ? 'Edit time off' : 'Plan time off'}</button>` : ''}</div>`;
+      inner += `<div class="btns mt8"><button class="btn small" data-act="fixIncome" data-mk="${mk}">Set this month's income</button></div>`;
       h += card('Savings pull', inner);
-    }
-    const op = offPlan(mk);
-    if (op) {
-      const row = (l, v, cls) => `<div class="row item"><span>${l}</span><b class="${cls || ''}">${fm(v)}</b></div>`;
-      let inner = `${op.note ? `<p class="muted">${esc(op.note)}</p>` : ''}<p class="label mt8">Plan</p>` + row('Usual income', op.usual) + row('Expected with time off', op.expect) + row('Pay you miss', op.missPlan, 'r') +
-        row('Bills and fixed costs', op.bills) + row(`Weekly money, ${dim(mk)} days`, op.weekly) + row('Coming out of savings', op.fromSavPlan, op.fromSavPlan ? 'y' : 'g');
-      inner += `<p class="label mt">${op.done ? 'What happened' : 'So far'}</p>` + row(op.done ? 'Income you got' : 'Income counted', op.inc) + row(op.done ? 'Pay you missed' : 'Pay missed so far', op.missed, op.missed ? 'r' : '') + row('Spent', op.out) +
-        row(op.done ? 'Came out of savings' : 'Short right now', op.short, op.short ? 'y' : 'g') + (op.moved ? row('Moved from savings so far', op.moved, 'g') : '');
-      inner += `<p class="muted small mt8">${op.done ? '' : 'Until all your pay is logged, income counted is the amount you expect. '}Pay you missed is your usual pay minus what came in. Coming out of savings is what you spend minus what came in. Weekly overspending in this month is covered by savings too, so nothing carries into next month.</p>`;
-      h += card('Time off plan', inner, 'note');
     }
     h += card('Spent vs budget', rows);
     { const o = monthOver(mk), done = mk < C.monthKey(C.today());
@@ -1275,10 +1233,17 @@
       card('History', `<div id="histlist">${histListHTML()}</div>`);
   }
 
-  // ---------- IOUs ----------
-  function IOUs() {
-    const t = C.today();
-    let h = `<div class="head"><h1 class="title">IOUs</h1></div><div class="sub">Who owes what</div>`;
+  // ---------- Trackers: IOUs and time off. Only notes, they never change a money number ----------
+  function Trackers() {
+    return `<div class="head"><h1 class="title">Trackers</h1></div><div class="sub">Notes only. Nothing here changes your budget or savings.</div><h2 class="mb14">IOUs</h2>` + iouPart() + '<h2 class="mb14">Time off</h2>' + offPart();
+  }
+  function offPart() {
+    const ks = Object.keys(S.timeOff || {}).sort().reverse(), cur = C.monthKey(C.today());
+    return '<button class="mb16 btn primary" data-act="offSheet">Add time off</button>' + card('Time off', ks.map((mk) => { const o = offOf(mk), miss = C.round2(usualPay(mk) - o.income), got = loggedPay(mk);
+      return `<div class="item"><div class="row"><span class="t">${C.monthName(mk)}</span><button class="btn small" data-act="offSheet" data-mk="${mk}">Edit</button></div><div class="muted small">${o.note ? esc(o.note) + '. ' : ''}Expecting ${fm(o.income)}${miss >= 0.01 ? ', about ' + fm(miss) + ' less than usual' : ''}.${mk <= cur ? ` Paychecks logged: ${fm(got)}.` : ''}</div></div>`; }).join('') || '<p class="muted">Nothing here. Taking days off work? Write down the month and what you expect to get paid.</p>');
+  }
+  function iouPart() {
+    const t = C.today(); let h = '';
     h += `<button class="mb16 btn primary" data-act="addIou">Add an IOU</button>`;
     const open = S.ious.filter((i) => !i.settled);
     const net = {};
@@ -1289,8 +1254,8 @@
       const items = open.filter((i) => i.dir === dir).sort((a, c) => (a.date < c.date ? -1 : 1));
       return card(title, items.length ? items.map((i) => {
         const age = C.daysBetween(i.date, t), late = age > 14;
-        return `<div class="item"><div class="row"><span class="t ${late ? 'r' : ''}">${esc(i.person)}</span><b class="${late ? 'r' : ''}">${fm(remaining(i))}</b></div><div class="muted small">${esc(i.reason || 'No reason')}, ${C.shortDate(i.date)}${late ? `<span class="pill r">${age} days unpaid</span>` : ''}${i.payments.length ? `<span class="pill g">Paid ${fm(sum(i.payments, (p) => p.amount))} of ${fm(i.amount)}</span>` : ''}</div><div class="btns"><button class="btn small" data-act="payIou" data-id="${i.id}">Payment</button><button class="btn small" data-act="settleIou" data-id="${i.id}">Settle</button>${i.dir === 'owedToMe' ? `<button class="btn small" data-act="forgiveSheet" data-id="${i.id}">Forgive</button>` : ''}<button class="btn small danger" data-act="delIou" data-id="${i.id}">Delete</button></div></div>`;
-      }).join('') : `<p class="muted">Nothing here.</p>${dir === 'owedToMe' ? '<p class="muted small">Tip: when you log a purchase, open More options and tick Bought for someone else. It shows up here on its own.</p>' : ''}`);
+        return `<div class="item"><div class="row"><span class="t ${late ? 'r' : ''}">${esc(i.person)}</span><b class="${late ? 'r' : ''}">${fm(remaining(i))}</b></div><div class="muted small">${esc(i.reason || 'No reason')}, ${C.shortDate(i.date)}${late ? `<span class="pill r">${age} days unpaid</span>` : ''}${i.payments.length ? `<span class="pill g">Paid ${fm(sum(i.payments, (p) => p.amount))} of ${fm(i.amount)}</span>` : ''}</div><div class="btns"><button class="btn small" data-act="payIou" data-id="${i.id}">Payment</button><button class="btn small" data-act="settleIou" data-id="${i.id}">Settle</button>${i.dir === 'owedToMe' ? `<button class="btn small" data-act="forgive" data-id="${i.id}">Forgive</button>` : ''}<button class="btn small danger" data-act="delIou" data-id="${i.id}">Delete</button></div></div>`;
+      }).join('') : `<p class="muted">Nothing here.</p>${dir === 'owedToMe' ? '<p class="muted small">Paid for a friend? Log the purchase like normal, then add an IOU here so you remember who owes you.</p>' : ''}`);
     };
     h += list('owedToMe', 'They owe me') + list('iOwe', 'I owe them');
     const done = S.ious.filter((i) => i.settled).slice(-5).reverse();
@@ -1323,9 +1288,10 @@
     h += goalCard('ins', `<p class="big ${insTot < 0 ? 'r' : ''}">${fmPot(insTot)} <span class="muted med">of ${fm(ins.target)}</span></p>${bar(ins.target ? insTot / ins.target : 0, C.status(0.5))}${insLine}<p class="muted small">Car insurance spending counts toward this.</p><button class="mt8 btn" data-act="insPaySheet">I paid the insurance bill</button>`);
     // trip
     const trip = S.goals.trip, tripTot = goalTotal('trip');
-    const trNow = activeTrip(), trNext = tripSorted().find((x) => x.start > t);
     h += goalCard('trip', (trip.target ? `<p class="big ${tripTot < 0 ? 'r' : ''}">${fmPot(tripTot)} <span class="muted med">of ${fm(trip.target)}</span></p>${bar(tripTot / trip.target, 'b')}` : `<p class="big ${tripTot < 0 ? 'r' : ''}">${fmPot(tripTot)}</p><p class="muted">Set a target in Edit if you want a progress bar.</p>`) +
-      `<p class="muted small mt8">${trNow ? 'On a trip now: ' + esc(trNow.name) + '.' : trNext ? 'Next trip: ' + esc(trNext.name) + ', ' + C.shortDate(trNext.start) + '.' : 'Going somewhere? Trip mode gives you a daily budget.'}</p><button class="mt8 btn small" data-act="openMore" data-v="trip">Trip mode</button>`);
+      '<p class="muted small mt8">To pay from it, pick it under Paid from in More options when you log a purchase.</p>');
+    { const l = yrActive(), left = C.round2(sum(l, (y) => yrPlan(y).left));
+      h += card('Yearly costs', (l.length ? `<p>${l.length} coming up. ${left > 0.004 ? `Set aside <b>${fm(left)}</b> this month.` : 'All set aside for this month.'}</p>` : '<p class="muted">Pay for something once a year, like car registration? Add it here and the app splits it into a small amount to save each month.</p>') + `<button class="mt8 btn small" data-act="openMore" data-v="yearly">${l.length ? 'Open yearly costs' : 'Add a yearly cost'}</button>`); }
     // general
     h += goalCard('gen', `<p class="big ${goalTotal('gen') < 0 ? 'r' : ''}">${fmPot(goalTotal('gen'))}</p><p class="muted small">After one time purchases paid from savings${pulledTot() > 0 ? ' and ' + fm(pulledTot()) + ' pulled for short months' : ''}${coverTot() > 0 ? ' and ' + fm(coverTot()) + ' used to cover weeks' : ''}.${goalTotal('gen') < 0 ? ' To fix below zero, tap Add and enter what you already had in savings.' : ''}</p>`);
     return h;
@@ -1364,7 +1330,7 @@
   // ---------- how to use this app ----------
   const GUIDE = [
     ['Your weekly money', 'The ring on Home is how much you have left to spend this week on everything that is not a bill: food, fun, shopping. Gas is not in it: gas is its own monthly amount. Haircuts and personal care are monthly too, unless you pick Pay for them out of my weekly money in Quick setup (Budget step). A new week starts every Sunday. Green means you are fine, yellow means slow down, red means you went over.', [['Open this week', 'weekDetail', {}]]],
-    ['Log what you spend', 'Tap the blue plus button at the bottom. Type the amount, tap what it was for, and Save. That is it. More options has the date, which card you used, refunds, and buying for someone else. Forgot something last week? In Budget, tap Previous, then tap any purchase to fix it, or tap Add a purchase to that week.', [['Log something', 'add', {}]]],
+    ['Log what you spend', 'Tap the blue plus button at the bottom. Type the amount, tap what it was for, and Save. That is it. More options has the date, which card you used, and refunds. Forgot something last week? In Budget, tap Previous, then tap any purchase to fix it, or tap Add a purchase to that week.', [['Log something', 'add', {}]]],
     ['Payday', 'Every time you get paid, tap I got paid on Home and type the amount that landed in your account. The app shows where the paycheck should go. Logging every paycheck is what lets the app tell you if you came up short. Logged a wrong one? Budget, Month lists your paychecks, and Delete undoes it. Rather type one total for the month? Budget, Month, Set this month\'s income. If the paychecks you log add up to more than that, the app counts the paychecks.', [['I got paid', 'paycheck', {}], ['See this month', 'bview', { v: 'month', go: 1 }]]],
     ['Bills', 'Your monthly bills live in More, Recurring bills. Adding one there also adds it to your monthly budget, and changing or deleting it updates the budget too. Check a bill off when you pay it. If a bank import already brought in that charge, checking it off matches it, so it only counts once. Logging a bill yourself, like a haircut, checks it off too, and if it cost less than usual the difference counts as saved. Something small of the same type, like a tip, does not. Give each one a due day to get reminders. If something in your budget has no bill yet, Recurring bills lists it under In your budget, not a bill yet: tap Make it a bill, or Not a bill for things you log yourself like gas.', [['Recurring bills', 'openMore', { v: 'bills' }]]],
     ['Autopay bills', 'You do not have to find this setting. Home asks about each bill once: tap Yes, autopay if it comes out by itself. You can also open it in Recurring bills and tick Autopay. Subscriptions you add from More, Budget and income start on Autopay and get checked off right away if their day already passed this month. From then on the app checks it off for you every month: on its due day, or on the 1st if it has no due day. It counts as spent right away, so you never log it. If the bank charge shows up in an import, it is matched to the bill, so it only counts once. Skipped a month or cancelled it? Uncheck it for that month and the app leaves it off and does not call it late. Uncheck Autopay to stop it for good. If it autopays on a credit card, set Paid from to that card so the card balance is right.', [['Recurring bills', 'openMore', { v: 'bills' }]]],
@@ -1372,24 +1338,23 @@
     ['The To do card', 'Home shows a To do card when something needs you: a paycheck to log, a bill past due, a refund you are waiting on, a backup. Tap the button to do it, or Later to hide it until tomorrow. If a payday really had no paycheck, tap No paycheck. The app keeps track so you do not have to.', []],
     ['Summer budget', 'Tap the School year or Summer tag under the date on Home to switch. In summer the app follows each paycheck until the next one instead of a weekly limit: what is left of it, spending money versus bills, where it went, and about how much you spend a week. Money you move to savings on payday comes out of what is left. Weeks have no limit then, so nothing you spend in summer shrinks your first weeks back at school. A switch starts with the week you make it. Past paychecks shows every earlier one. You can turn this off in Budget and income if you want the weekly limit back.', [['Budget and income', 'openMore', { v: 'budgetEdit' }]]],
     ['Card payoff', 'Turn on Card balances and payoff in Settings, Extras first. Then More, Card payoff. Give each credit card a plan: pay the full statement each month, or pay it off over a number of months (add the interest rate and minimum payment if you know them). Two weeks before the due day the app asks for your balance, compares it with last time, and tells you what to pay. If the balance went up, the payment goes up so you still finish on time. With more than one card, set what you can put toward cards each month. Minimums are paid first, then the plans, and extra goes to the highest interest card. The Card payoff line shows in your plan check.', [['Card payoff', 'openMore', { v: 'cardPayoff' }]]],
-    ['Going over', 'If you spend more than your weekly money, next week starts with that much less. To spread it out instead, pick 2, 3, or 4 weeks under Pay it back over in Budget and income, under Rollover. A new choice starts with the current week, so past weeks keep the limits they had. Each week takes back an equal share, never more than half of your weekly money. Go over again and it spreads the new total out again, and anything that does not fit in those weeks is covered by your savings. If a week goes really bad, use Cover with savings on Home. General savings goes down by it, and it counts toward what you pull at the end of the month. A week that runs into a new month is split: what you overspent on days in the new month carries on, and the rest comes out of what last month saved. You can turn this off under Rollover too.', []],
+    ['Going over', 'If you go over your weekly money, the extra comes out of next week. Say you get $60 and spend $75: next week starts at $45. If that week goes over too, what you owe keeps carrying until it is paid back. When a new month starts, what you still owe comes out of last month\'s savings, so the new month starts clean. The one exception is a week that runs into the new month: what you overspent on its days in the new month carries on. If a week goes really bad, use Cover with savings on Home. General savings goes down by it, and it counts toward what you pull at the end of the month. You can turn carrying off in Budget and income, under Rollover and overspending.', [['Budget and income', 'openMore', { v: 'budgetEdit' }]]],
     ['The 1st of the month', 'On the 1st, Home looks at last month: the paychecks you logged versus what the month really cost (your bills plus everything you logged). If you came up short, it tells you exactly how much to pull from savings. Tap I pulled it and General savings goes down by that much. Tapped it by mistake? In Goals, open History under General savings and tap Undo, or delete what a month left you, and Home asks again. Log something for last month after you closed it? Home works out the difference and tells you how much more to move, or how much to pull back. A month you have not closed out stays on Home until you do. If a bill was never checked off, it tells you, so the number is right.', [['See this month', 'bview', { v: 'month', go: 1 }]]],
-    ['Refunds and returns', 'Returned something? Open that purchase and tick I returned this, waiting on the refund. Home reminds you until it comes back. When it does, tap It came and the money goes back where the purchase came from: your week, the trip fund, or what a friend owes you.', []],
-    ['Paid from', 'Every purchase comes out of one place. Open More options when you log it and pick Paid from: My budget is the normal way. Savings is for a one time thing. Trip spending comes out of the trip fund. Household is ignored. Only one can be picked, so a purchase is never taken out of two places.', []],
-    ['Paying for someone else', 'Turn on IOUs in Settings, Extras first. When you pay for a friend, open More options and tick Bought for someone else. It does not count against you, and it shows up in IOUs. If they never pay you back, tap Forgive.', [['Open IOUs', 'tab', { t: 'ious' }]]],
-    ['Savings goals', 'The Goals tab has your savings goals, like a trip fund. On a trip, set Paid from to Trip spending in More options, or turn on Trip mode, so purchases come out of the trip fund, not your weekly money.', [['Open Goals', 'tab', { t: 'goals' }]]],
+    ['Refunds and returns', 'Returned something? Open that purchase and tick I returned this, waiting on the refund. Home reminds you until it comes back. When it does, tap It came and the money goes back where the purchase came from: your week, savings, or the trip fund.', []],
+    ['Paid from', 'Every purchase comes out of one place. Open More options when you log it and pick Paid from: My budget is the normal way. Savings is for a one time thing. Trip fund shows up once you have put money in it. Household is ignored. Only one can be picked, so a purchase is never taken out of two places.', []],
+    ['Trackers: IOUs and time off', 'Turn on Trackers in Settings, Extras to get a tab for notes. IOUs is a list of who owes you and who you owe, with payments, Settle, and Forgive. Time off is a list of months you expect less pay. Nothing on this tab changes your budget, your savings, or what to pull. If you pay for a friend, log the purchase like normal, so it counts as your spending, and add an IOU to remember it. When they pay you back, you can log that money as a refund if you want it back in your week.', [['Open Trackers', 'tab', { t: 'ious' }]]],
+    ['Savings goals', 'The Goals tab has your savings goals, like a trip fund. Once your trip fund has money in it, More options on a purchase lets you set Paid from to it, so it does not come out of your weekly money.', [['Open Goals', 'tab', { t: 'goals' }]]],
     ['Your bank statement', 'You can import transactions from your bank as a CSV file, or a screenshot. The app sorts them, skips duplicates, and lists money coming in unchecked so you only tick real refunds.', [['Import', 'openMore', { v: 'import' }]]],
     ['Change your numbers', 'To go through setup again, tap Run setup again at the bottom of More and pick Keep my numbers. Your income, weekly money, and bills are all in More, Budget and income. Plan check at the top shows if the plan works. A new weekly amount starts this week, and past weeks keep what they had.', [['Budget and income', 'openMore', { v: 'budgetEdit' }]]],
     ['Updates', 'The app looks for a new version by itself whenever you open it. When one is ready, it asks if you want to update. Tap Update, or Not now to wait. Your data is not touched. You can also check by hand in Settings.', [['Open Settings', 'settings', {}]]],
     ['Customize Home', 'Tap Customize this screen at the bottom of Home, or open it from More or Settings. Use the check box to show or hide a card, and Up and Down to move it. Put it back to the default order any time. It is saved in your backup.', [['Customize Home', 'openMore', { v: 'homeEdit' }]]],
     ['Gas fill ups', 'The Gas card on Home shows your last fill up and how many days ago it was. Tap Every fill up to see each one with the date you got gas, how long after the one before, and when you added the entry. Tap any of them to fix it. When you log or edit gas, the day you got gas is right at the top with Today, Yesterday, and a few days back, so a fill up you log late still counts on the right day. Wrong day on your last one? Tap Wrong day? Change it on the Gas card, or Change the date under Last fill up. Entries from before this update do not have an added time.', [['Every fill up', 'openMore', { v: 'gas' }]]],
     ['Look and feel', 'In Settings you can pick a theme, a font, and the text size. Pick Shuffle all, Shuffle light, or Shuffle dark to get a different theme every time you open the app. They only change this phone, never your data.', [['Open Settings', 'settings', {}]]],
-    ['Extras', 'Settings has an Extras card with optional tools you can switch on. The app starts with just the basics: log spending, stay under your weekly money, and see what you saved or need to pull from savings each month. IOUs adds a tab for money people owe you. Card balances and payoff keeps balances up to date and plans card payoffs. Oil top offs reminds you to check the oil on a schedule you choose (on the day a check is due, a reminder pops up when you open the app and stays pinned at the top of Home until you log a check or a top off, or delete the car), logs each time you add some, and graphs how fast your car uses it. It works for any car, in quarts or liters, miles or kilometers. It shows up in More once it is on, and it is included in your backup.', [['Open Settings', 'settings', {}]]],
+    ['Extras', 'Settings has an Extras card with optional tools you can switch on. The app starts with just the basics: log spending, stay under your weekly money, and see what you saved or need to pull from savings each month. Trackers adds a tab for notes about IOUs and time off. Card balances and payoff keeps balances up to date and plans card payoffs. Oil top offs reminds you to check the oil on a schedule you choose (on the day a check is due, a reminder pops up when you open the app and stays pinned at the top of Home until you log a check or a top off, or delete the car), logs each time you add some, and graphs how fast your car uses it. It works for any car, in quarts or liters, miles or kilometers. It shows up in More once it is on, and it is included in your backup.', [['Open Settings', 'settings', {}]]],
     ['Search your spending', 'Budget, History has a search box. Type a name, a store, or an amount. You can also pick a category, a date range or your own dates, the smallest and biggest amount, and the order. It shows how many it found and the total. Tap Clear search to start over.', [['Search', 'openMore', { v: 'search' }]]],
     ['Spending trends', 'Spending trends in More shows each month as a bar, for all spending or one category, over 6 or 12 months. Below that, every category is marked Up, Down, or Steady, comparing your last 3 months with the 3 before. It needs a few months of logging to say much.', [['Spending trends', 'openMore', { v: 'trends' }]]],
     ['Wishlist', 'Want to buy something? Add it to the Wishlist in More with its price and how long to wait. When the wait is over, the To do card asks if you still want it. Still want it shows if it fits this week or how long it takes to save for it. Skip it adds the price to money you did not spend. I bought it logs the purchase for you.', [['Wishlist', 'openMore', { v: 'wish' }]]],
-    ['Yearly costs', 'For bills that come once a year, like registration or a yearly membership, open Yearly costs in More. Add the amount and due date, and the app tells you how much to set aside each month. Move that to savings and tap I set it aside. When you pay it, tap I paid it. It comes out of what you set aside, not your weekly money, and it moves to next year by itself. Logged it by mistake? Delete that payment and the old due date comes back.', [['Yearly costs', 'openMore', { v: 'yearly' }]]],
-    ['Trip mode', 'Before a trip, open Trip mode in More, or from the trip fund on Goals, and set the dates and a budget. During the trip, Home shows what you can spend today, and new purchases count as trip spending from your trip fund, not your weekly money. For anything that is not part of the trip, open More options and set Paid from to My budget. After the trip, Home shows a recap.', [['Trip mode', 'openMore', { v: 'trip' }]]],
+    ['Yearly costs', 'For things you pay once a year, like car registration or a yearly membership. Open Yearly costs from Goals or More, tap Add a yearly cost, and enter the amount and due date. The app splits it over the months left until it is due. Each month, Home tells you how much to set aside: move that to savings yourself, then tap I set it aside. When you pay the bill, tap I paid it. It comes out of what you set aside, not your weekly money, and the due date moves to next year by itself. If you pay something monthly, keep it in Recurring bills instead so it is not counted twice. Logged a payment by mistake? Delete it and the old due date comes back.', [['Yearly costs', 'openMore', { v: 'yearly' }]]],
     ['Security: where your data lives', 'Everything you enter stays on this phone, inside this app. There is no account, no server, and no tracking, so nobody else can see your money, not even the person who made the app. The app never asks for bank logins, full card numbers, or account numbers. Cards only use a nickname and the last 4 digits.', [['Open Settings', 'settings', {}]]],
     ['Security: the lock and encryption', 'Your data is saved encrypted, which means it is scrambled and unreadable without the key. With a PIN, the key is made from your PIN, so the data cannot be opened without it. The app locks after 5 minutes in the background, and wrong guesses slow down. Face ID can unlock it instead of typing the PIN. If you skip the PIN, the data is still encrypted, but the key sits on the phone, so anyone holding your unlocked phone can open the app. Receipt photos are encrypted the same way.', [['Set or change the PIN', 'settings', {}]]],
     ['Security: backups and what can go wrong', 'A backup file is encrypted too. To restore it you need the PIN it was made with. A backup made with no PIN can be opened by anyone who has the file, so keep it somewhere private. If you forget your PIN, nobody can get the data back, so back up every week. Deleting the app or clearing Safari website data also erases it, and the backup is the only way back.', [['Back up now', 'exportBackup', {}]]],
@@ -1439,8 +1404,7 @@
     if (v === 'reconcile') return ReconcileView();
     if (v === 'wish') return WishView();
     if (v === 'yearly') return YearlyView();
-    if (v === 'trip') return TripView();
-    const rows = [['guide', 'How to use this app'], ['log', "What's new"], ['bills', 'Recurring bills'], ['yearly', 'Yearly costs'], ['household', mahi() ? "Dad's household bills" : 'Household bills'], ['cards', 'Cards and balances'], ['cardPayoff', 'Card payoff'], ['gas', 'Gas fill ups'], ['trip', 'Trip mode'], ['wish', 'Wishlist'], ['import', 'Import transactions'], ['afford', 'Can I afford this?'], ['check', 'Check my numbers'], ['reconcile', 'Balance check'], ['search', 'Search spending'], ['recap', 'Weekly and monthly reports'], ['trends', 'Spending trends'], ['budgetEdit', 'Budget and income'], ['homeEdit', 'Customize Home screen'], ['rules', 'Category rules'], ['security', 'Settings: theme, text size, PIN, backup'], ['bank', 'Automatic bank connection']];
+    const rows = [['guide', 'How to use this app'], ['log', "What's new"], ['bills', 'Recurring bills'], ['yearly', 'Yearly costs'], ['household', mahi() ? "Dad's household bills" : 'Household bills'], ['cards', 'Cards and balances'], ['cardPayoff', 'Card payoff'], ['gas', 'Gas fill ups'], ['wish', 'Wishlist'], ['import', 'Import transactions'], ['afford', 'Can I afford this?'], ['check', 'Check my numbers'], ['reconcile', 'Balance check'], ['search', 'Search spending'], ['recap', 'Weekly and monthly reports'], ['trends', 'Spending trends'], ['budgetEdit', 'Budget and income'], ['homeEdit', 'Customize Home screen'], ['rules', 'Category rules'], ['security', 'Settings: theme, text size, PIN, backup'], ['bank', 'Automatic bank connection']];
     if (extraOn('oil')) rows.splice(rows.length - 2, 0, ['oil', 'Oil top offs']);
     if (!extraOn('cards')) for (let i = rows.length - 1; i >= 0; i--) if (['cards', 'cardPayoff', 'reconcile'].includes(rows[i][0])) rows.splice(i, 1);
     return `<div class="head"><h1 class="title">More</h1></div><div class="sub">Tools and settings</div>` + card('', `<div class="menu">${rows.map((r) => `<button class="mrow" data-act="openMore" data-v="${r[0]}"><span>${r[1]}${r[0] === 'log' && logUnread() ? '<span class="pill b">New</span>' : ''}</span><span class="chev">&rsaquo;</span></button>`).join('')}</div>`) + card('', '<button class="btn" data-act="paycheck">I got paid: plan this paycheck</button><button class="mt btn" data-act="quickSetup">Run setup again</button>');
@@ -1617,8 +1581,7 @@
       : c.id === 'subs' ? subsBlock(b, m)
       : `<label class="f">${esc(c.name)}</label><input type="text" inputmode="decimal" data-path="budget.${m}.amounts.${c.id}" data-t="n" data-re="1" value="${b.amounts[c.id] || 0}">`).join('') +
       '<button class="mt btn" data-act="addFixed">Add a bill</button><p class="muted small mt8">For anything you pay every month, like Amazon Prime. It counts toward your monthly bills, not your weekly money.</p>');
-    h += card('Time off planning', `<label class="check"><input type="checkbox" data-act="toggleTimeOff" ${S.timeOffOn ? 'checked' : ''}>Plan time off ahead of time</label><p class="muted small">Optional. Off, the app just works out on the 1st how much to pull from savings for last month. On, you can also set lower pay for a month ahead of time on Budget, Month.</p>`);
-    h += card('Rollover', `<label class="check"><input type="checkbox" data-act="toggleRoll" ${S.rollover ? 'checked' : ''}>Roll unspent spending money into next week</label><p class="muted small">Up to one extra week's worth can carry over, inside the same month. What is left at the end of a month goes to savings.</p><label class="check mt8"><input type="checkbox" data-act="toggleOver" ${S.overCarry ? 'checked' : ''}>Take overspending out of next week</label><p class="muted small">${S.overCarry ? 'If you go over, next week starts with that much less. A big overspend keeps carrying until it is paid back.' : 'Going over does not carry, so a bad week never eats into the next one.'}</p>${S.overCarry ? `<label class="f mt8">Pay it back over</label><select data-path="overSpread" data-t="n" data-re="1">${[[1, 'Next week only'], [2, 'The next 2 weeks'], [3, 'The next 3 weeks'], [4, 'The next 4 weeks']].map((o) => `<option value="${o[0]}" ${(S.overSpread || 1) === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select><p class="muted small">${(S.overSpread || 1) > 1 ? 'Each week takes back an equal share, never more than half of your weekly money. If you go over again, what you owe is spread out again. Anything that does not fit in those weeks is covered by your savings instead.' : 'Pick more weeks to spread an overspend out, so one bad week does not wipe out the next.'}</p>` + `<label class="check mt8"><input type="checkbox" data-act="toggleSettle" ${S.overSettle !== false ? 'checked' : ''}>Pay it off from month end savings</label><p class="muted small">When a new month starts, overspending you still owe comes out of last month's savings instead of your weeks. Only what savings cannot cover keeps carrying.</p><label class="check mt8"><input type="checkbox" data-act="toggleShort" ${S.shortFromSav !== false ? 'checked' : ''}>If a month comes up short, cover it all from savings</label><p class="muted small">On the 1st, the app tells you how much to pull from savings for last month, like when you missed a paycheck, and next month starts clean.</p>` : ''}`);
+    h += card('Rollover and overspending', `<label class="check"><input type="checkbox" data-act="toggleRoll" ${S.rollover ? 'checked' : ''}>Roll unspent spending money into next week</label><p class="muted small">Up to one extra week's worth can carry over, inside the same month. What is left at the end of a month goes to savings.</p><label class="check mt8"><input type="checkbox" data-act="toggleOver" ${S.overCarry ? 'checked' : ''}>Take overspending out of next week</label><p class="muted small">${S.overCarry ? 'If you go over, next week starts with that much less. A big overspend keeps carrying until it is paid back.' : 'Going over does not carry, so a bad week never eats into the next one.'}</p>${S.overCarry ? '<p class="muted small">When a new month starts, what you still owe comes out of last month\'s savings, so the new month starts clean.</p>' : ''}${S.overCarry && S.overSettle === false ? `<label class="check mt8"><input type="checkbox" data-act="toggleSettle">Pay it off from month end savings</label><p class="muted small">Off, so overspending you still owe keeps carrying into the new month.</p>` : ''}${S.overCarry && S.shortFromSav === false ? `<label class="check mt8"><input type="checkbox" data-act="toggleShort">If a month comes up short, cover it all from savings</label><p class="muted small">Off, so what savings cannot cover keeps carrying into the new month.</p>` : ''}`);
     const lo = LO();
     h += card('Savings tracker', `<p class="muted small">Whatever is left at the end of each month counts as saved.</p><label class="f">Start counting from</label><input type="month" data-path="leftover.start" data-t="s" data-re="1" value="${lo.start}"><label class="f">Already saved this year before that</label><input type="text" inputmode="decimal" data-path="leftover.before" data-t="n" data-re="1" value="${lo.before || ''}" placeholder="0">`);
     const labels = { mom: mahi() ? 'Paying back Mom' : 'Payback goal', gen: 'General savings', trip: 'Trip fund' };
@@ -1687,11 +1650,11 @@
     const accts = Object.keys(r.byAcct);
     if (accts.length > 1 || (accts.length && S.accounts.length > 1)) h += card('By account', accts.map((k) => `<div class="row item"><span>${esc(k)}</span><b>${fm(r.byAcct[k])}</b></div>`).join(''));
 
-    const ex = [['Trip, paid from the trip fund', r.trip], ['Yearly costs, from what you set aside', r.yr], ['Insurance bill, paid from the fund', r.fund], ['Paid from savings', r.fromSav], ['Covered for others (IOUs)', r.others], ['Household bills', r.hh]].filter((x) => x[1] > 0);
+    const ex = [['Trip, paid from the trip fund', r.trip], ['Yearly costs, from what you set aside', r.yr], ['Insurance bill, paid from the fund', r.fund], ['Paid from savings', r.fromSav], ['Bought for others', r.others], ['Household bills', r.hh]].filter((x) => x[1] > 0);
     if (ex.length) h += card('Not counted in your budget', ex.map((x) => `<div class="row item"><span>${x[0]}</span><b>${fm(x[1])}</b></div>`).join(''));
 
-    const sv = [['Paychecks', r.paid], ['Saved toward goals', r.saved], ['IOU payments back to you', r.iouIn]].filter((x) => x[1] > 0);
-    if (sv.length || !isW) h += card('Money in', (sv.map((x) => `<div class="row item"><span>${x[0]}</span><b class="g">${fm(x[1])}</b></div>`).join('') || '<p class="muted">No savings or IOU payments logged.</p>') + (!isW && plannedSavings() ? `<p class="muted small mt8">Savings plan this month: ${fm(plannedSavings())}. ${r.saved >= plannedSavings() ? 'You hit it.' : fm(plannedSavings() - r.saved) + ' short.'}</p>` : ''));
+    const sv = [['Paychecks', r.paid], ['Saved toward goals', r.saved]].filter((x) => x[1] > 0);
+    if (sv.length || !isW) h += card('Money in', (sv.map((x) => `<div class="row item"><span>${x[0]}</span><b class="g">${fm(x[1])}</b></div>`).join('') || '<p class="muted">No paychecks or savings logged.</p>') + (!isW && plannedSavings() ? `<p class="muted small mt8">Savings plan this month: ${fm(plannedSavings())}. ${r.saved >= plannedSavings() ? 'You hit it.' : fm(plannedSavings() - r.saved) + ' short.'}</p>` : ''));
 
     h += card('Everything logged', `<details class="rlist"><summary>Show all ${r.all.length} entries</summary>${r.all.slice().sort((a, c) => (c.date + c.id).localeCompare(a.date + a.id)).map((e) => `<div class="row item"><span>${C.shortDate(e.date)} · ${esc(e.note || catName(e.cat))}${counted(e) ? '' : ' <span class="muted small">not counted</span>'}</span><b>${fm(e.amount)}</b></div>`).join('')}</details>`);
     h += `<div class="btns"><button class="btn" data-act="shareReport">Share summary</button><button class="btn" data-act="csvReport">Save as CSV</button></div>`;
@@ -1734,11 +1697,10 @@
     const end = to < t ? to : t;
     const days = Math.max(1, C.daysBetween(from, end) + 1);
     const saved = sum(Object.values(S.goals), (g) => sum(g.contribs.filter((c) => inR(c.date)), (c) => c.amount));
-    const iouIn = sum(S.ious.filter((i) => i.dir === 'owedToMe'), (i) => sum((i.payments || []).filter((p) => p.date && inR(p.date)), (p) => p.amount));
     const s = (f) => C.round2(sum(all.filter(f), (e) => e.amount));
     const paid = sum((S.paychecks || []).filter((x) => inR(x.date)), (x) => x.amount);
     return {
-      per, from, to, title, all, list, tot, prevTot, billsIn, cmpTot: billsIn ? nb(list) : tot, cmpPrev: billsIn ? nb(prevList) : prevTot, byCat, byAcct, buckets, days, saved, iouIn, paid,
+      per, from, to, title, all, list, tot, prevTot, billsIn, cmpTot: billsIn ? nb(list) : tot, cmpPrev: billsIn ? nb(prevList) : prevTot, byCat, byAcct, buckets, days, saved, paid,
       future: to >= t, prevPartial: per === 'month' && prevTot > 0 && C.monthKey(pFrom) < firstFullMonth(),
       plan: per === 'week' ? 0 : monthBudget(C.monthKey(from)),
       refunds: C.round2(-sum(list.filter((e) => e.amount < 0), (e) => e.amount)),
@@ -1785,7 +1747,7 @@
     });
     const sun = C.addDays(C.weekStart(t), 7);
     L.push('BEGIN:VEVENT', 'UID:weekly-checkin@money.app', 'DTSTAMP:' + stamp, 'DTSTART:' + d8(sun) + 'T180000', 'DURATION:PT15M', 'RRULE:FREQ=WEEKLY;BYDAY=SU',
-      'SUMMARY:Money: weekly check in', 'DESCRIPTION:' + q('Log anything you missed, read the weekly report, settle IOUs, and back up.'), ...alarm('PT0M', 'Weekly money check in'), 'END:VEVENT');
+      'SUMMARY:Money: weekly check in', 'DESCRIPTION:' + q('Log anything you missed, read the weekly report, and back up.'), ...alarm('PT0M', 'Weekly money check in'), 'END:VEVENT');
     const m1 = C.shiftMonthKey(C.monthKey(t), 1) + '-01';
     L.push('BEGIN:VEVENT', 'UID:monthly-closeout@money.app', 'DTSTAMP:' + stamp, 'DTSTART:' + d8(m1) + 'T180000', 'DURATION:PT15M', 'RRULE:FREQ=MONTHLY;BYMONTHDAY=1',
       'SUMMARY:Money: close out last month', 'DESCRIPTION:' + q('Log any missing paychecks and refunds, check off bills, compare balances with your bank, and move the leftover to savings.'), ...alarm('PT0M', 'Close out last month'), 'END:VEVENT');
@@ -2120,9 +2082,11 @@
 
   // Where the money for a purchase came from. One choice only, so a purchase can never come out of two places.
   const srcOf = (e) => (!e ? 'budget' : e.fromYearly ? 'yearly' : e.fromFund ? 'fund' : e.fromTrip ? 'trip' : e.paidFromSavings ? 'sav' : e.household ? 'hh' : 'budget');
-  function srcOpts(e, tripOn) {
-    const cur = e ? srcOf(e) : tripOn ? 'trip' : 'budget';
-    const o = [['budget', 'My budget, the normal way'], ['sav', 'Savings, a one time thing'], ['trip', 'Trip spending, from the ' + esc(S.goals.trip.name || 'trip fund')], ['hh', 'Household charge, ignore it']];
+  function srcOpts(e) {
+    const cur = srcOf(e);
+    const o = [['budget', 'My budget, the normal way'], ['sav', 'Savings, a one time thing'], ['hh', 'Household charge, ignore it']];
+    // Only when there is a trip fund to pay from, or this purchase already came out of it.
+    if (S.goals.trip.contribs.length || (e && e.fromTrip)) o.splice(2, 0, ['trip', 'My ' + esc(S.goals.trip.name || 'Trip fund')]);
     if (e && (e.fromFund || (e.cat === 'insurance' && e.amount > 0))) o.push(['fund', 'The real insurance bill, from the insurance fund']);
     if (e && e.fromYearly) o.push(['yearly', 'Yearly cost, from what you set aside']);
     return '<div class="srcs">' + o.map((x) => `<label class="check"><input type="radio" name="src" value="${x[0]}" ${x[0] === cur ? 'checked' : ''}>${x[1]}</label>`).join('') + '</div>';
@@ -2144,26 +2108,23 @@
   function addSheet(id, preCat, preDate, pre) {
     const e = id ? S.expenses.find((x) => x.id === id) : null;
     pre = pre || {};
-    // During a trip, a new purchase is trip spending unless you untick it.
-    const onTrip = !e && (pre.trip || !!activeTrip(preDate || C.today())), tripOn = e ? !!e.fromTrip : onTrip;
     const cat = e ? e.cat : preCat || (isFlex(ui.lastCat) ? ui.lastCat : 'food'), acct = e ? e.account : S.lastAccount;
     ui.rcpt = null; ui.rcptDel = false; ui.rcptFor = e ? e.id : null;
     // Gas shows the date up top, so a fill up you log late still lands on the day you got gas.
     const gasDay = cat === 'gas', dv = e ? e.date : preDate || C.today();
     const dateRow = `<div id="daterow">${dateRowHTML(gasDay, dv)}</div>`;
     openSheet(`<h2>${e ? (e.amount < 0 ? 'Edit refund' : 'Edit expense') : 'Add expense'}</h2>${e ? `<p class="muted small">${esc(addedText(e))}</p>` : ''}<form data-form="expense"><input type="hidden" name="id" value="${id || ''}">
-      <input class="amount" name="amount" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off" value="${e ? Math.abs(e.amount).toFixed(2) : pre.amount ? pre.amount.toFixed(2) : ''}" required>${pre.wish ? `<input type="hidden" name="wish" value="${esc(pre.wish)}">` : ''}${!e && S.trips.length ? `<p class="small b mt8 tripnote" ${onTrip ? '' : 'hidden'}>Trip mode is on, so this counts as trip spending. To change that, open More options.</p>` : ''}
+      <input class="amount" name="amount" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off" value="${e ? Math.abs(e.amount).toFixed(2) : pre.amount ? pre.amount.toFixed(2) : ''}" required>${pre.wish ? `<input type="hidden" name="wish" value="${esc(pre.wish)}">` : ''}
       <label class="f">Spending money</label><div class="chips">${S.cats.filter((c) => c.kind === 'flex').map((c) => `<input type="radio" id="c_${c.id}" name="cat" value="${c.id}" ${c.id === cat ? 'checked' : ''}><label for="c_${c.id}">${esc(c.name)}</label>`).join('')}</div>
       <label class="f">Bills and gas</label><div class="chips">${S.cats.filter((c) => c.kind !== 'flex').map((c) => `<input type="radio" id="c_${c.id}" name="cat" value="${c.id}" ${c.id === cat ? 'checked' : ''}><label for="c_${c.id}">${esc(c.name)}</label>`).join('')}</div>
       <div id="datetop">${gasDay ? dateRow : ''}</div><label class="f">Note</label><input type="text" name="note" autocomplete="off" placeholder="Optional, like Chipotle" value="${esc(e ? e.note : pre.note || '')}">
-      <details class="more" ${e || preDate ? 'open' : ''}><summary>More options <span class="muted small">date, card, refund, someone else, savings</span></summary>
+      <details class="more" ${e || preDate ? 'open' : ''}><summary>More options <span class="muted small">date, card, refund, savings</span></summary>
       <label class="check"><input type="checkbox" name="refund" ${e && e.amount < 0 ? 'checked' : ''}>Refund or return, money came back</label>
       <label class="f">Receipt photo</label><div id="rcptbox">${rcptBoxHTML()}</div><input type="file" id="rcptfile" accept="image/*" hidden>
       <label class="f">Card or account</label><select name="account">${S.accounts.map((a) => `<option value="${a.id}" ${a.id === acct ? 'selected' : ''}>${esc(a.name)}${a.last4 ? ' ' + esc(a.last4) : ''}</option>`).join('')}<option value="cash" ${acct === 'cash' ? 'selected' : ''}>Cash or other</option></select>
       <div id="datemore">${gasDay ? '' : dateRow}</div>
-      ${extraOn('ious') || (e && e.forOther) ? `<label class="mt check"><input type="checkbox" name="forOther" data-toggle="personbox" ${e && e.forOther ? 'checked' : ''}>Bought for someone else</label>
-      <div id="personbox" ${e && e.forOther ? '' : 'hidden'}><input type="text" name="person" placeholder="Who owes you?" autocomplete="off" value="${esc(e ? e.forOther : '')}"></div>` : ''}
-      <label class="f">Paid from</label>${srcOpts(e, tripOn)}
+      ${e && e.forOther ? `<label class="mt check"><input type="checkbox" name="forOther" checked>Bought for ${esc(e.forOther)}, does not count as my spending</label>` : ''}
+      <label class="f">Paid from</label>${srcOpts(e)}
       ${e && e.amount > 0 ? `<label class="check"><input type="checkbox" name="pending" ${e.refundPending ? 'checked' : ''}>I returned this, waiting on the refund</label>` : ''}
       ${e ? `<button class="mt btn danger" type="button" data-act="delExp" data-id="${e.id}">Delete ${e.amount < 0 ? 'refund' : 'expense'}</button>` : ''}</details>
       <div class="btns sheetbar"><button class="btn" type="button" data-act="closeSheet">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>`);
@@ -2173,13 +2134,15 @@
 
   // ---------- forms ----------
   const forms = {
+    // Time off is only written down. It never changes pay, savings, or what to pull.
     timeOff(fd) {
-      const mk = fd.get('mk'), inc = C.round2(C.num(fd.get('income')));
-      if (!(inc >= 0) || String(fd.get('income')).trim() === '') { toast('Enter what you expect, even 0'); return; }
-      S.timeOff = S.timeOff || {}; const old = S.timeOff[mk] || {};
-      S.timeOff[mk] = { income: inc, note: (fd.get('note') || '').trim(), moved: old.moved || 0 };
-      save(); closeSheet(); render();
-      toast(S.incomeFix && typeof S.incomeFix[mk] === 'number' ? 'Saved. A typed income for this month still wins, so clear it in Set this month\'s income.' : 'Time off saved');
+      const mk = String(fd.get('mk') || ''), was = fd.get('was') || '', raw = String(fd.get('income') || '').trim(), inc = C.round2(C.num(raw));
+      if (!/^\d{4}-\d{2}$/.test(mk)) { toast('Pick the month'); return; }
+      if (!raw || !(inc >= 0)) { toast('Enter what you expect, even 0'); return; }
+      if (mk !== was && offOf(mk)) { toast(C.monthName(mk) + ' already has time off. Edit that one.'); return; }
+      S.timeOff = S.timeOff || {}; if (was && was !== mk) delete S.timeOff[was];
+      S.timeOff[mk] = { income: inc, note: (fd.get('note') || '').trim() };
+      save(); closeSheet(); render(); toast('Time off saved');
     },
     refundCame(fd) {
       const e = S.expenses.find((x) => x.id === fd.get('id')); if (!e) return;
@@ -2204,14 +2167,6 @@
       if (g.due && fd.get('next')) g.due = C.addMonths(g.due, 6);
       save(); closeSheet(); render(); toast('Paid from the insurance fund');
     },
-    forgive(fd) {
-      const i = S.ious.find((x) => x.id === fd.get('id')); if (!i) return;
-      const r = remaining(i); if (!(r > 0)) { closeSheet(); return; }
-      const sav = fd.get('from') === 'savings';
-      S.expenses.push({ id: uid(), amount: r, cat: 'other', note: 'Forgave ' + i.person + (i.reason ? ', ' + i.reason : ''), account: 'cash', date: C.today(), paidFromSavings: sav, household: false, forOther: '', takeout: false, source: 'manual', noBal: true, iouForgive: i.id });
-      i.forgiven = r; i.settled = true;
-      save(); closeSheet(); render(); toast(sav ? fm(r) + ' taken from savings' : fm(r) + ' added to this week');
-    },
     cover(fd) {
       const amount = C.round2(C.num(fd.get('amount')));
       if (!(amount > 0)) { toast('Enter an amount'); return; }
@@ -2222,29 +2177,19 @@
       const amount = C.round2(C.num(fd.get('amount')));
       if (!(amount > 0)) { toast('Enter an amount'); return; }
       const id = fd.get('id'), cat = fd.get('cat') || 'other', refund = !!fd.get('refund');
-      const forOther = !!fd.get('forOther'), person = (fd.get('person') || '').trim();
-      if (forOther && !person) { toast('Who was it for?'); return; }
       const old = id ? S.expenses.find((x) => x.id === id) : null;
       if (old && old.iouForgive && refund) { toast('A forgiven IOU cannot be a refund'); return; }
       const pend = !refund && !!fd.get('pending');
       let src = fd.get('src') || 'budget';
       if (src === 'yearly' && !(old && old.fromYearly)) src = 'budget';
       if (src === 'fund' && cat !== 'insurance') { toast('The insurance fund is only for the Car insurance type'); return; }
-      const rec = { amount: refund ? -amount : amount, refundPending: pend, pendSince: pend ? (old && old.refundPending && old.pendSince) || C.today() : undefined, fromFund: src === 'fund', cat, note: (fd.get('note') || '').trim(), account: fd.get('account'), date: fd.get('date') || C.today(), paidFromSavings: src === 'sav', fromTrip: src === 'trip', fromYearly: src === 'yearly' ? old.fromYearly : '', household: src === 'hh', forOther: forOther ? person : '', takeout: !refund && cat === 'food' && src !== 'hh' };
+      const rec = { amount: refund ? -amount : amount, refundPending: pend, pendSince: pend ? (old && old.refundPending && old.pendSince) || C.today() : undefined, fromFund: src === 'fund', cat, note: (fd.get('note') || '').trim(), account: fd.get('account'), date: fd.get('date') || C.today(), paidFromSavings: src === 'sav', fromTrip: src === 'trip', fromYearly: src === 'yearly' ? old.fromYearly : '', household: src === 'hh', forOther: old && old.forOther && fd.get('forOther') ? old.forOther : '', takeout: !refund && cat === 'food' && src !== 'hh' };
       let exp = old, msg = refund ? 'Refund saved' : 'Saved';
       if (exp) { revertBal(exp); if (exp.yr && src !== 'yearly') { const y = S.yearly.find((x) => x.id === exp.fromYearly); if (y && exp.yr.cover) { const n = y.saved.length; y.saved = y.saved.filter((x) => x.id !== exp.yr.cover); y.from = Math.max(0, (y.from || 0) - (n - y.saved.length)); } delete exp.yr; } if (exp.billCatWas && cat !== exp.cat) delete exp.billCatWas; Object.assign(exp, rec); } else { exp = Object.assign({ id: uid(), source: 'manual', addedAt: new Date().toISOString() }, rec); S.expenses.push(exp); }
       applyBal(exp);
       if (ui.rcpt) { const id2 = exp.id, data = ui.rcpt; exp.receipt = true; V.putFile(id2, data).catch(() => toast('Could not save the photo')); }
       else if (ui.rcptDel && exp.receipt) { exp.receipt = false; V.delFile(exp.id); }
       ui.rcpt = null; ui.rcptDel = false;
-      let iou = S.ious.find((i) => i.expenseId === exp.id);
-      // A refund for someone else's thing is not counted, and it never opens an IOU of its own.
-      if (forOther && refund) msg = 'Refund saved. If ' + person + ' owed you for it, update the IOU.';
-      if (forOther && !refund) {
-        const reason = rec.note || catName(cat);
-        if (iou) { if (!iou.payments.length) { iou.person = person; iou.amount = C.round2(Math.max(0, amount - (iou.refunded || 0))); iou.date = rec.date; if (iou.refunded && !iou.forgiven) iou.settled = remaining(iou) <= 0.004; } iou.reason = reason; }
-        else { S.ious.push({ id: uid(), person, dir: 'owedToMe', amount, reason, date: rec.date, payments: [], settled: false, expenseId: exp.id }); msg = 'Saved. IOU created for ' + person; }
-      } else if (iou && !iou.payments.length) S.ious = S.ious.filter((i) => i !== iou);
       S.lastAccount = rec.account; ui.lastCat = cat;
       const wi = !old && fd.get('wish') && S.wish.find((w) => w.id === fd.get('wish'));
       if (wi) { wi.status = 'bought'; wi.decided = rec.date; wi.expId = exp.id; msg = 'Saved. Marked bought on your wishlist.'; }
@@ -2262,7 +2207,6 @@
       if (!(amt > 0)) { toast('Enter an amount'); return; }
       const paid = C.round2(Math.min(amt, remaining(i))), pdate = fd.get('date') || C.today();
       i.payments.push({ date: pdate, amount: paid });
-      if (i.dir === 'iOwe' && fd.get('spend') && paid > 0) { const e = { id: uid(), amount: paid, cat: 'other', note: 'Paid back ' + i.person + (i.reason ? ', ' + i.reason : ''), account: fd.get('account') || S.lastAccount, date: pdate, paidFromSavings: false, household: false, forOther: '', takeout: false, source: 'manual', iouPay: i.id }; S.expenses.push(e); applyBal(e); }
       if (remaining(i) <= 0.004) i.settled = true;
       save(); closeSheet(); render(); toast(i.settled ? 'Settled' : 'Payment logged');
     },
@@ -2533,7 +2477,6 @@
     moreHist() { ui.hist += 40; render(); },
     histClear() { ['hq', 'hcat', 'hrng', 'hmin', 'hmax', 'hsort', 'hfrom', 'hto'].forEach((k) => { ui[k] = ''; }); ui.hist = 40; render(); },
     sundayWeek() { ui.tab = 'more'; ui.more = 'recap'; ui.rper = 'week'; ui.rws = C.addDays(C.weekStart(C.today()), -7); render(); },
-    sundayIous() { ui.tab = 'ious'; render(); },
     setPinNow() {
       openSheet(`<h2>Set a PIN</h2><form data-form="setpin"><label class="f">New 6 digit PIN</label><input type="password" name="n" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="new-password" required><label class="f">Repeat PIN</label><input type="password" name="n2" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="new-password" required><div class="btns"><button class="btn" type="button" data-act="closeSheet">Cancel</button><button class="btn primary" type="submit">Set PIN</button></div></form>`);
     },
@@ -2605,16 +2548,10 @@
     },
     uncover(d) { const mine = (c) => (d.id ? c.id === d.id : c.ws === d.ws); if (d.id && !confirm('Undo this cover? That week goes back to its lower limit.')) return; (S.covers || []).filter(mine).forEach((c) => coverBal(c, -1)); S.covers = (S.covers || []).filter((c) => !mine(c)); save(); closeSheet(); render(); toast('Cover removed'); },
     offSheet(d) {
-      const mk = d.mk, o = offOf(mk), usual = usualPay(mk);
-      openSheet(`<h2>Time off in ${C.monthName(mk)}</h2><p class="muted">Your usual pay is ${fm(usual)} a month. Type what you expect to get this month instead. The app shows what you miss and what comes out of savings, and the month does not count against your weekly money afterward.</p><form data-form="timeOff"><input type="hidden" name="mk" value="${mk}"><label class="f">Pay you expect this month</label><input class="amount" type="text" inputmode="decimal" name="income" autocomplete="off" value="${o ? o.income.toFixed(2) : ''}" placeholder="${usual.toFixed(2)}" required><p class="muted small">Tip: one paycheck instead of two is about ${fm(perCheck())}.</p><label class="f">Note</label><input type="text" name="note" autocomplete="off" placeholder="Optional, like Florida trip" value="${esc(o ? o.note || '' : '')}"><div class="btns"><button class="btn" type="button" data-act="closeSheet">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>${o ? `<button class="mt btn danger" data-act="offDel" data-mk="${mk}">Remove time off</button>` : ''}`);
+      const o = d.mk ? offOf(d.mk) : null, mk = o ? d.mk : C.monthKey(C.today());
+      openSheet(`<h2>${o ? 'Edit time off' : 'Add time off'}</h2><p class="muted">Just a note for you. It does not change your budget, your savings, or what to pull.</p><form data-form="timeOff"><input type="hidden" name="was" value="${o ? d.mk : ''}"><label class="f">Month</label><input type="month" name="mk" value="${mk}" required><label class="f">Pay you expect that month</label><input type="text" inputmode="decimal" name="income" autocomplete="off" value="${o ? o.income.toFixed(2) : ''}" placeholder="${usualPay(mk).toFixed(2)}" required><label class="f">Note</label><input type="text" name="note" autocomplete="off" placeholder="Optional, like Florida" value="${esc(o ? o.note || '' : '')}"><div class="btns"><button class="btn" type="button" data-act="closeSheet">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>${o ? `<button class="mt btn danger" data-act="offDel" data-mk="${d.mk}">Remove time off</button>` : ''}`);
     },
     offDel(d) { if (S.timeOff) delete S.timeOff[d.mk]; save(); closeSheet(); render(); toast('Time off removed'); },
-    offMoved(d) {
-      const o = offOf(d.mk), amt = C.round2(+d.amt); if (!o || !(amt > 0)) return;
-      o.moved = C.round2((o.moved || 0) + amt);
-      if (balOn()) { const chk = S.accounts.find((a) => a.type === 'checking'), sav = S.accounts.find((a) => a.type === 'savings'); if (chk && sav) { chk.balance = C.round2((chk.balance || 0) + amt); sav.balance = C.round2((sav.balance || 0) - amt); } }
-      save(); render(); toast(fm(amt) + ' moved from savings');
-    },
     pullSav(d) {
       const amt = C.round2(+d.amt); if (!(amt > 0)) return;
       S.pulled = S.pulled || {}; S.pulled[d.mk] = C.round2((S.pulled[d.mk] || 0) + amt);
@@ -2636,7 +2573,6 @@
       if (pc.chk) { const a = S.accounts.find((x) => x.id === pc.chk); if (a) a.balance = C.round2((a.balance || 0) - pc.amount); }
       save(); render(); toast(pc.v ? 'Paycheck deleted' : 'Paycheck deleted. If it added to your goals or checking, fix those by hand.');
     },
-    toggleTimeOff(d, el) { S.timeOffOn = el.checked; save(); render(); },
     toggleShort(d, el) { S.shortFromSav = el.checked; save(); render(); },
     tour() { ui.tourI = 0; tour(); },
     tourNext() { ui.tourI = (ui.tourI || 0) + 1; tour(); },
@@ -2659,9 +2595,10 @@
       const g = S.goals.ins, tot = goalTotal('ins'), amt = g.target || tot;
       openSheet(`<h2>Pay the insurance bill</h2><p class="muted">This comes out of the insurance fund, not your budget, so it is not counted as spending twice. The fund has ${fmPot(tot)}.</p><form data-form="insPay"><label class="f">Amount paid</label><input class="amount" type="text" inputmode="decimal" name="amount" autocomplete="off" value="${amt > 0 ? amt.toFixed(2) : ''}" required><label class="f">Paid with</label><select name="account">${S.accounts.map((a) => `<option value="${a.id}" ${a.id === S.lastAccount ? 'selected' : ''}>${esc(a.name)}${a.last4 ? ' ' + esc(a.last4) : ''}</option>`).join('')}<option value="cash">Cash or other</option></select><label class="f">Date</label><input type="date" name="date" value="${C.today()}">${g.due ? `<label class="mt check"><input type="checkbox" name="next" checked>Move the due date to ${C.shortDate(C.addMonths(g.due, 6))}</label>` : ''}<div class="btns"><button class="btn" type="button" data-act="closeSheet">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>`);
     },
-    forgiveSheet(d) {
-      const i = S.ious.find((x) => x.id === d.id); if (!i) return; const r = remaining(i);
-      openSheet(`<h2>Forgive ${esc(i.person)}</h2><p class="muted">They will not pay back the ${fm(r)}, so it becomes your own spending. Where should it come from?</p><form data-form="forgive"><input type="hidden" name="id" value="${i.id}"><div class="col"><button class="btn primary" type="submit" name="from" value="week">This week's spending money</button><button class="btn" type="submit" name="from" value="savings">My savings</button><button class="btn" type="button" data-act="closeSheet">Cancel</button></div></form>`);
+    forgive(d) {
+      const i = S.ious.find((x) => x.id === d.id); if (!i) return; const v = remaining(i);
+      if (!confirm('Forgive ' + i.person + '? This closes the ' + fm(v) + ' IOU. Your budget and savings do not change.')) return;
+      i.forgiven = v; i.settled = true; save(); render(); toast('Forgiven');
     },
     toggleSettle(d, el) { S.overSettle = el.checked; save(); render(); },
     toggleOver(d, el) { S.overCarry = el.checked; if (S.overCarry && !S.overSince) S.overSince = C.weekStart(C.today()); save(); render(); },
@@ -2678,7 +2615,6 @@
     dismissSun() { S.dismissed['sun' + C.today()] = true; save(); render(); },
     openMore(d) {
       if (d.v === 'search') { ui.tab = 'budget'; ui.bview = 'hist'; ui.more = null; render(); window.scrollTo(0, 0); return; }
-      if (d.v === 'trip' && !d.keep) ui.tripId = null;
       if (d.v === 'homeEdit') ui.homeFrom = null; if (d.v === 'log') loadLog(true); ui.tab = 'more'; ui.more = d.v; ui.imp = null; render(); window.scrollTo(0, 0); if (d.v === 'security') fillFaceBox(); if (d.v === 'afford') setTimeout(() => { const p = $('input[name=price]'); if (p) p.focus(); }, 50); },
     moreBack() { ui.more = null; ui.imp = null; render(); },
     // IOUs
@@ -2688,7 +2624,7 @@
     payIou(d) {
       const i = S.ious.find((x) => x.id === d.id);
       const me = i.dir === 'iOwe', full = d.full ? remaining(i).toFixed(2) : '';
-      openSheet(`<h2>${me ? 'You paid ' + esc(i.person) + ' back' : 'Partial payment'}</h2><p class="muted">${me ? 'You owe ' + fm(remaining(i)) + '.' : esc(i.person) + ' has ' + fm(remaining(i)) + ' left.'}</p><form data-form="pay"><input type="hidden" name="id" value="${i.id}"><label class="f">Amount paid</label><input class="amount" type="text" inputmode="decimal" name="amount" autocomplete="off" value="${full}" required><label class="f">Date</label><input type="date" name="date" value="${C.today()}">${me ? `<label class="mt check"><input type="checkbox" name="spend" checked>Count it as my spending money</label><p class="muted small">Leave this on when they paid for something of yours, so it counts against your week. Turn it off if you already logged that purchase.</p><label class="f">Paid with</label><select name="account">${S.accounts.map((a) => `<option value="${a.id}" ${a.id === S.lastAccount ? 'selected' : ''}>${esc(a.name)}${a.last4 ? ' ' + esc(a.last4) : ''}</option>`).join('')}<option value="cash">Cash or other</option></select>` : ''}<div class="btns"><button class="btn" type="button" data-act="closeSheet">Cancel</button><button class="btn primary" type="submit">Log</button></div></form>`);
+      openSheet(`<h2>${me ? 'You paid ' + esc(i.person) + ' back' : 'Partial payment'}</h2><p class="muted">${me ? 'You owe ' + fm(remaining(i)) + '.' : esc(i.person) + ' has ' + fm(remaining(i)) + ' left.'}</p><form data-form="pay"><input type="hidden" name="id" value="${i.id}"><label class="f">Amount paid</label><input class="amount" type="text" inputmode="decimal" name="amount" autocomplete="off" value="${full}" required><label class="f">Date</label><input type="date" name="date" value="${C.today()}"><div class="btns"><button class="btn" type="button" data-act="closeSheet">Cancel</button><button class="btn primary" type="submit">Log</button></div></form>`);
     },
     settleIou(d) {
       const i = S.ious.find((x) => x.id === d.id);
@@ -2699,10 +2635,7 @@
     },
     delIou(d) {
       const i = S.ious.find((x) => x.id === d.id); if (!i) return;
-      // An IOU from a purchase: with the IOU gone, that purchase is yours, so it counts again instead of vanishing.
-      const e = i.expenseId ? S.expenses.find((x) => x.id === i.expenseId && x.forOther) : null;
-      if (!confirm(e ? 'Delete this IOU? The purchase it came from will count as your own spending.' : 'Delete this IOU?')) return;
-      if (e) e.forOther = '';
+      if (!confirm('Delete this IOU? Your budget and savings do not change.')) return;
       S.ious = S.ious.filter((x) => x !== i); save(); render();
     },
     // goals
@@ -2817,7 +2750,7 @@
         // A refund that matches a return you are waiting on goes back where that purchase came from.
         const w = x.refund ? S.expenses.find((p) => p.refundPending && C.cents(p.amount) === C.cents(-e.amount)) : null;
         if (w) { Object.assign(e, refundFlags(w), { cat: w.cat, takeout: false }); w.refundPending = false; delete w.pendSince; iouRefund(w, -e.amount, e); }
-        else if (!x.refund && !hh && !fund) { const bl = billFor(e); if (bl) { e.billId = bl.id; if (e.cat !== bl.cat) { e.billCatWas = e.cat; e.cat = bl.cat; } e.takeout = false; linked++; } else if (activeTrip(e.date)) e.fromTrip = true; }
+        else if (!x.refund && !hh && !fund) { const bl = billFor(e); if (bl) { e.billId = bl.id; if (e.cat !== bl.cat) { e.billCatWas = e.cat; e.cat = bl.cat; } e.takeout = false; linked++; } }
         S.expenses.push(e); applyBal(e);
         n++;
       });
@@ -2912,7 +2845,6 @@
       // A cleared month box keeps the month it had. Budget numbers are never negative, only balances can be.
       if (path === 'leftover.start' && !/^\d{4}-\d{2}$/.test(el.value)) { el.value = LO().start; return; }
       if (fwm) setFoodWeek(fwm[1], el.value);
-      else if (path === 'overSpread') setSpread(el.value);
       else if (el.dataset.t === 'n') { const n = C.round2(C.num(el.value)); setPath(path, /^accounts\./.test(path) ? n : Math.abs(n)); }
       else setPath(path, el.value);
       save();
@@ -2921,14 +2853,6 @@
     }
     if (el.name === 'cat' && el.type === 'radio') { const f = el.closest('form[data-form=expense]'); if (f) dateRowFor(f, el.value); }
     if (el.name === 'date' && el.type === 'date' && el.closest('#daterow')) document.querySelectorAll('#sheet [data-act=gasDay]').forEach((b) => b.classList.toggle('primary', b.dataset.v === el.value));
-    if (el.name === 'date' && el.type === 'date' && S && S.trips && S.trips.length) {
-      const f = el.closest('form[data-form=expense]'), tb = f && f.querySelector('input[name=src][value=trip]');
-      if (f && tb && !f.querySelector('input[name=id]').value) {
-        const on = !!activeTrip(el.value || C.today());
-        if (on) tb.checked = true; else if (tb.checked) f.querySelector('input[name=src][value=budget]').checked = true;
-        const n = f.querySelector('.tripnote'); if (n) n.hidden = !on;
-      }
-    }
     if (el.dataset && el.dataset.toggle) { const box = $('#' + el.dataset.toggle); if (box) box.hidden = !el.checked; return; }
     if (el.dataset && el.dataset.ri !== undefined && ui.imp && ui.imp.items) {
       const x = ui.imp.items[+el.dataset.ri], f = el.dataset.f;
@@ -2995,6 +2919,24 @@
   function crossInit() { if (!S.crossSince) { S.crossSince = '2026-12-20'; save(); } }
   // From this month on, a small purchase never checks off a bill (see handPays). Finished months keep what they had.
   function handInit() { if (!S.handSince) { S.handSince = C.monthKey(C.today()); save(); } }
+  // Dec 22 2026: IOUs and time off became notes on the Trackers tab, trip mode went away, and overspending always comes out of the next week.
+  // Money already moved and finished months stay exactly as they were. Purchases already marked as bought for someone, or paid from the trip fund, stay that way.
+  function trackersInit() {
+    if (S.trackV) return;
+    const cur = C.monthKey(C.today()), off = S.timeOff = S.timeOff && typeof S.timeOff === 'object' ? S.timeOff : {};
+    Object.keys(off).forEach((mk) => { const o = off[mk]; if (!o) { delete off[mk]; return; }
+      if (o.moved) { S.pulled = S.pulled || {}; S.pulled[mk] = C.round2((S.pulled[mk] || 0) + o.moved); }
+      delete o.moved;
+      // A finished month with no paycheck logged was using the pay you expected, so that is written down as its income.
+      if (S.timeOffOn && mk < cur && !(loggedPay(mk) > 0) && typeof (S.incomeFix || {})[mk] !== 'number') { S.incomeFix = S.incomeFix || {}; S.incomeFix[mk] = o.income; }
+    });
+    if (S.timeOffOn || (mahi() && !fresh())) S.extras.ious = true;
+    delete S.timeOffOn;
+    // This week keeps the limit it has. Next week is the first with the one rule.
+    if ((S.overSpread || 1) > 1) (S.spreadHist = S.spreadHist || []).push({ until: C.addDays(C.weekStart(C.today()), 7), v: S.overSpread });
+    delete S.overSpread;
+    S.trackV = 1; save();
+  }
   function startSession() {
     fails = 0; hiddenAt = 0; shownDay = C.today(); ui.tab = 'home'; ui.more = null;
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) { /* not supported */ }
@@ -3012,6 +2954,7 @@
     spreadInit();
     crossInit();
     handInit();
+    trackersInit();
     loadLog();
     LO();
     let upd = false;
@@ -3261,7 +3204,7 @@
   applyScale(getScale());
 
   // ---------- extras: optional tools you switch on in Settings ----------
-  const EXTRAS = [['ious', 'IOUs', 'Keeps track of money friends and family owe you, or you owe them, and things you buy for someone else.'],
+  const EXTRAS = [['ious', 'Trackers', 'A tab for notes: IOUs (who owes who) and time off from work. They never change your budget or savings.'],
     ['cards', 'Card balances and payoff', 'Keeps your checking, savings, and card balances up to date as you log, warns you before a card bill is more than you have, and plans card payoffs.'],
     ['oil', 'Oil top offs', 'Reminds you to check the oil, logs what you add, and graphs how fast each car uses it.']];
   // New setups start with only the basics. People who set up before these became extras keep them on, so nothing they use disappears.
@@ -3285,7 +3228,7 @@
     S.extras[d.id] = on; if (on && d.id === 'cards') S.balSince = C.today(); save();
     if (!on && ui.more === d.id) ui.more = null;
     render(); if (ui.more === 'security') fillFaceBox();
-    toast(on ? x[1] + ' is on. Open More to set it up.' : x[1] + ' is off. Your entries are kept.');
+    toast(on ? x[1] + (d.id === 'ious' ? ' is on. It has its own tab at the bottom.' : ' is on. Open More to set it up.') : x[1] + ' is off. Your entries are kept.');
   };
 
   // ----- oil: units, helpers -----
@@ -3592,10 +3535,10 @@
   actions.homeReset = () => { S.homeLayout = null; save(); render(); toast('Home is back to the default'); };
 
 
-  // ---------- features added Dec 2026: wishlist, yearly costs, trip mode, trends ----------
+  // ---------- features added Dec 2026: wishlist, yearly costs, trends ----------
   // Makes sure the saved lists exist and are lists. Safe to run any number of times.
   function featuresInit() {
-    ['wish', 'yearly', 'trips'].forEach((k) => { if (!Array.isArray(S[k])) S[k] = []; });
+    ['wish', 'yearly'].forEach((k) => { if (!Array.isArray(S[k])) S[k] = []; });
     S.yearly.forEach((y) => { if (!Array.isArray(y.saved)) y.saved = []; });
   }
   const mkLabel = (mk, long) => C.parse(mk + '-01').toLocaleDateString('en-US', long ? { month: 'long' } : { month: 'short' });
@@ -3834,84 +3777,6 @@
     list.forEach((y) => { const dd = C.daysBetween(t, y.due); if (dd <= 14) { const bal = yrBal(y); add('yrd' + y.id + y.due, `${esc(y.name)} ${dd < 0 ? 'was due ' + C.shortDate(y.due) : 'is due ' + C.shortDate(y.due)}. You have ${fm(bal)} of ${fm(y.amount)} set aside.`, 'yrPay', 'I paid it', { id: y.id }, dd < 0 ? 'r' : bal < y.amount ? 'y' : ''); } });
   }
 
-  // ---------- trip mode ----------
-  const tripSorted = () => S.trips.slice().sort((a, c) => (a.start < c.start ? -1 : 1));
-  const activeTrip = (d) => { const t = d || C.today(); return tripSorted().find((x) => x.start <= t && x.end >= t) || null; };
-  const tripSpend = (tr) => S.expenses.filter((e) => e.fromTrip && e.date >= tr.start && e.date <= tr.end);
-  function tripStats(tr) {
-    const t = C.today(), list = tripSpend(tr), days = C.daysBetween(tr.start, tr.end) + 1, spent = C.round2(sum(list, (e) => e.amount));
-    const st = { list, days, spent, left: C.round2(tr.budget - spent) };
-    if (tr.start <= t && tr.end >= t) {
-      const before = C.round2(sum(list.filter((e) => e.date < t), (e) => e.amount)), today = C.round2(sum(list.filter((e) => e.date === t), (e) => e.amount));
-      st.day = C.daysBetween(tr.start, t) + 1; st.daysLeft = C.daysBetween(t, tr.end) + 1;
-      st.daily = C.round2(Math.max(0, tr.budget - before) / st.daysLeft); st.today = today; st.todayLeft = C.round2(st.daily - today);
-    }
-    return st;
-  }
-  function tripHomeCard() {
-    const t = C.today(), cur = activeTrip();
-    if (cur) {
-      const s = tripStats(cur), over = s.todayLeft < 0;
-      return card(esc(cur.name), `<p class="big ${over ? 'r' : 'g'}">${fm(s.todayLeft)} <span class="muted med">${over ? 'over today' : 'left today'}</span></p>${bar(s.daily > 0 ? s.today / s.daily : s.today > 0 ? 2 : 0, over ? 'r' : 'g')}<p class="muted">Day ${s.day} of ${s.days}. Spent ${fm(s.spent)} of ${fm(cur.budget)}, ${s.left < 0 ? fm(s.left) + ' over the trip budget' : fm(s.left) + ' left, about ' + fm(s.daily) + ' a day'}.</p><div class="btns"><button class="btn primary" data-act="tripAdd">Log trip spending</button><button class="btn" data-act="openMore" data-v="trip">Trip details</button></div>`, 'note');
-    }
-    const next = tripSorted().find((x) => x.start > t && C.daysBetween(t, x.start) <= 30);
-    if (next) {
-      const dd = C.daysBetween(t, next.start), fund = goalTotal('trip');
-      return card(esc(next.name), `<p class="med">Starts in ${dd} day${dd === 1 ? '' : 's'}, ${C.shortDate(next.start)}</p><p class="muted">Trip budget ${fm(next.budget)}. Your ${esc(S.goals.trip.name || 'trip fund')} has ${fmPot(fund)}${fund < next.budget ? ', ' + fm(next.budget - fund) + ' short' : ''}.</p><button class="mt8 btn small" data-act="openMore" data-v="trip">Trip details</button>`);
-    }
-    const done = tripSorted().reverse().find((x) => x.end < t && C.daysBetween(x.end, t) <= 7 && !x.seen);
-    if (done) {
-      const s = tripStats(done), under = s.left >= 0;
-      return card('Trip recap: ' + esc(done.name), `<p class="big">${fm(s.spent)} <span class="muted med">of ${fm(done.budget)}</span></p><p class="${under ? 'g' : 'r'}">${under ? fm(s.left) + ' under budget' : fm(s.left) + ' over budget'}, about ${fm(s.spent / s.days)} a day.</p><div class="btns"><button class="btn" data-act="tripOpen" data-id="${done.id}">See the report</button><button class="btn" data-act="tripSeen" data-id="${done.id}">Done</button></div>`, 'note');
-    }
-    return '';
-  }
-  function tripReport(tr) {
-    const s = tripStats(tr), t = C.today(), byCat = {}, byDay = {};
-    s.list.forEach((e) => { byCat[e.cat] = (byCat[e.cat] || 0) + e.amount; byDay[e.date] = (byDay[e.date] || 0) + e.amount; });
-    let h = card(esc(tr.name), `<p class="muted">${C.shortDate(tr.start)} to ${C.shortDate(tr.end)}, ${s.days} day${s.days === 1 ? '' : 's'}</p><p class="big">${fm(s.spent)} <span class="muted med">of ${fm(tr.budget)}</span></p>${bar(tr.budget ? s.spent / tr.budget : s.spent > 0 ? 2 : 0, C.status(tr.budget ? s.spent / tr.budget : 2))}<p class="${s.left < 0 ? 'r' : 'g'}">${s.left < 0 ? fm(s.left) + ' over budget' : fm(s.left) + ' left'}${s.daily !== undefined ? ', about ' + fm(s.daily) + ' a day for the rest of the trip' : ''}.</p><div class="btns">${tr.end >= t ? '<button class="btn small primary" data-act="tripAdd">Log trip spending</button>' : ''}<button class="btn small" data-act="tripSheet" data-id="${tr.id}">Edit trip</button></div>`);
-    if (!s.list.length) return h + card('', `<p class="muted">No trip spending logged${tr.start > t ? ' yet. Trip mode starts on ' + C.shortDate(tr.start) + '.' : '.'}</p>`);
-    const cats = Object.keys(byCat).sort((a, c) => byCat[c] - byCat[a]);
-    h += card('By category', cats.map((k) => `<div class="rline"><div class="row"><span>${esc(catName(k))}</span><b>${fm(byCat[k])}</b></div>${bar(s.spent ? byCat[k] / s.spent : 0, 'b')}</div>`).join(''));
-    const per = tr.budget / s.days;
-    h += card('Day by day', Object.keys(byDay).sort().map((d) => `<div class="row item"><span>${C.shortDate(d)}</span><b class="${byDay[d] > per + 0.004 ? 'y' : ''}">${fm(byDay[d])}</b></div>`).join('') + `<p class="muted small mt8">Your budget works out to ${fm(per)} a day. Days above that are in yellow.</p>`);
-    h += card('Purchases', s.list.slice().sort((a, c) => (c.date + c.id).localeCompare(a.date + a.id)).map(expRow).join(''));
-    return h;
-  }
-  function TripView() {
-    const t = C.today(), cur = activeTrip(), pick = ui.tripId && S.trips.find((x) => x.id === ui.tripId);
-    let h = back() + `<h1 class="title">Trip mode</h1><div class="sub">A daily budget while you travel</div>`;
-    const show = pick || cur || tripSorted().find((x) => x.start > t) || null;
-    if (show) h += tripReport(show);
-    h += `<button class="mb16 btn ${show ? '' : 'primary'}" data-act="tripSheet" data-id="">Plan a trip</button>`;
-    if (!S.trips.length) return h + card('How it works', `<p>Set the trip dates and a budget. During the trip, Home shows how much you can spend today, and new purchases are marked as trip spending, so they come out of your ${esc(S.goals.trip.name || 'trip fund')} instead of your weekly money. After the trip you get a recap.</p>`);
-    const others = tripSorted().reverse().filter((x) => x !== show);
-    if (others.length) h += card('All trips', '<div class="menu">' + others.map((x) => { const s = tripStats(x); return `<button class="mrow" data-act="tripOpen" data-id="${x.id}"><span>${esc(x.name)}<br><span class="muted small">${C.shortDate(x.start)} to ${C.shortDate(x.end)}, ${fm(s.spent)} of ${fm(x.budget)}</span></span><span class="chev">&rsaquo;</span></button>`; }).join('') + '</div>');
-    return h;
-  }
-  function tripSheet(id) {
-    const tr = id ? S.trips.find((x) => x.id === id) : null, fund = goalTotal('trip');
-    openSheet(`<h2>${tr ? 'Edit trip' : 'Plan a trip'}</h2><form data-form="trip"><input type="hidden" name="id" value="${tr ? tr.id : ''}"><label class="f">Trip name</label><input type="text" name="name" autocomplete="off" maxlength="40" value="${esc(tr ? tr.name : '')}" placeholder="Like Florida" required><div class="pair"><div><label class="f">First day</label><input type="date" name="start" value="${tr ? tr.start : ''}" required></div><div><label class="f">Last day</label><input type="date" name="end" value="${tr ? tr.end : ''}" required></div></div><label class="f">Budget for the whole trip</label><input type="text" inputmode="decimal" name="budget" autocomplete="off" value="${tr ? tr.budget.toFixed(2) : fund > 0 ? fund.toFixed(2) : ''}" placeholder="0.00" required><p class="muted small mt8">Your ${esc(S.goals.trip.name || 'trip fund')} has ${fmPot(fund)}. Trip spending comes out of it, not your weekly money.</p><div class="btns"><button class="btn" type="button" data-act="closeSheet">Cancel</button><button class="btn primary" type="submit">Save</button></div>${tr ? `<button class="mt btn danger" type="button" data-act="tripDel" data-id="${tr.id}">Delete trip</button>` : ''}</form>`);
-  }
-  forms.trip = (fd) => {
-    const name = (fd.get('name') || '').trim(), start = fd.get('start') || '', end = fd.get('end') || '', budget = C.round2(C.num(fd.get('budget')));
-    if (!name) { toast('Give the trip a name'); return; }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end)) { toast('Pick both dates'); return; }
-    if (end < start) { toast('The last day is before the first day'); return; }
-    if (C.daysBetween(start, end) > 365) { toast('A trip can be up to a year long'); return; }
-    if (!(budget >= 0)) { toast('Enter a budget'); return; }
-    const tr = S.trips.find((x) => x.id === fd.get('id'));
-    const clash = S.trips.find((x) => x !== tr && x.start <= end && x.end >= start);
-    if (clash) { toast('Those dates overlap ' + clash.name); return; }
-    if (tr) Object.assign(tr, { name, start, end, budget }); else { const n = { id: uid(), name, start, end, budget, seen: false }; S.trips.push(n); ui.tripId = n.id; }
-    save(); closeSheet(); render(); toast('Trip saved');
-  };
-  actions.tripSheet = (d) => tripSheet(d.id || null);
-  actions.tripOpen = (d) => { ui.tripId = d.id; ui.tab = 'more'; ui.more = 'trip'; render(); window.scrollTo(0, 0); };
-  actions.tripSeen = (d) => { const tr = S.trips.find((x) => x.id === d.id); if (tr) { tr.seen = true; save(); render(); } };
-  actions.tripDel = (d) => { const tr = S.trips.find((x) => x.id === d.id); if (!tr || !confirm('Delete the ' + tr.name + ' trip? Purchases you logged stay, and stay paid from the trip fund.')) return; S.trips = S.trips.filter((x) => x !== tr); if (ui.tripId === tr.id) ui.tripId = null; save(); closeSheet(); render(); };
-  actions.tripAdd = () => addSheet(null, null, null, { trip: true });
-
   // ---------- a heads up on Home after an update, for everyone ----------
   function newsCard() {
     if (!LOG || !logUnread() || !S.setupDone || S.dismissed['news' + logTop()]) return '';
@@ -3935,7 +3800,6 @@
     (S.bills || []).forEach((b) => fix(b, 'amount'));
     (S.yearly || []).forEach((y) => { fix(y, 'amount'); (y.saved || []).forEach((x) => fix(x, 'amount')); });
     (S.wish || []).forEach((w) => fix(w, 'price'));
-    (S.trips || []).forEach((t) => fix(t, 'budget'));
     if (n) save();
     return n;
   }
