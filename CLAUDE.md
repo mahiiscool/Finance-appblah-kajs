@@ -35,3 +35,5 @@ When you add a feature or fix a bug, add checks for it to a `tests/suite-*.mjs` 
 * A closed month can still change. What was moved is `leftover.moved`, what was pulled is `S.pulled`, and `closeOut` and `leftToMove` work out the difference every time, so never treat a moved month as finished for good.
 * The Trackers tab (IOUs in `S.ious`, time off in `S.timeOff`) is only notes. No money number may ever read it, and nothing on it may add a purchase or move a balance. The stress test checks this. `forOther` and `fromTrip` stay on old purchases so past months never change. New purchases never get `forOther`.
 * Overspending comes out of the next week, always. `spreadHist` only keeps old weeks at the limits they had.
+* Yearly costs: General savings plus what is set aside only ever goes down by what was paid. A shortfall is a `YR_COVER` entry that `goalTotal('gen')` subtracts, and deleting a yearly cost moves its money to General savings with the same dates, so closed months stay closed.
+* With Card balances on, anything the app calls moved to savings goes through `moveIn` and is undone with `moveBack`.

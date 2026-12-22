@@ -7,14 +7,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 // Clock changes only happen in some places, so the page always runs in one that has them.
 process.env.TZ = process.env.STRESS_TZ || 'America/New_York';
-const { start, ev, check, nav, finish } = await import('./cdp.mjs');
+const { start, ev, send, check, nav, finish } = await import('./cdp.mjs');
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url))), APP = process.env.STRESS_APP || path.join(root, 'app.js');
 const N = +(process.env.STRESS_N || 1000), SEED = +(process.env.STRESS_SEED || 1);
 
 // Same app code, with a window into it for the test and no lock screen. The real app.js is never changed.
 const BOOT = '  showLock();\n})();';
 const src = fs.readFileSync(APP, 'utf8'); if (!src.trimEnd().endsWith(BOOT)) throw new Error('The end of app.js changed, so update BOOT in suite-stress.mjs');
-const NAMES = ['closeOut', 'monthOver', 'leftoverOf', 'monthOut', 'monthIncome', 'monthSpend', 'monthPlan', 'typicalOf', 'modeFor', 'fwAt', 'leftToMove', 'projectedLeftover', 'savedThisYear', 'weekSpend', 'weekLimit', 'coverOf', 'coverIn', 'goalTotal', 'flexAhead', 'fixedAhead', 'billPaid', 'billOff', 'keepMonth', 'autoPayRun', 'autoDone', 'dataCheck', 'checkFor', 'actions', 'forms', 'Home', 'WeekView', 'Goals', 'Trackers', 'RecapView', 'TrendsView', 'affordHTML'];
+const NAMES = ['closeOut', 'monthOver', 'leftoverOf', 'monthOut', 'monthIncome', 'monthSpend', 'monthPlan', 'typicalOf', 'modeFor', 'fwAt', 'leftToMove', 'projectedLeftover', 'savedThisYear', 'weekSpend', 'weekLimit', 'coverOf', 'coverIn', 'goalTotal', 'flexAhead', 'fixedAhead', 'billPaid', 'billOff', 'keepMonth', 'autoPayRun', 'autoDone', 'dataCheck', 'yrBal', 'checkFor', 'actions', 'forms', 'Home', 'WeekView', 'Goals', 'Trackers', 'RecapView', 'TrendsView', 'affordHTML'];
 const hook = `  window.confirm = () => true;
   window.__app = { get S() { return S; }, blank: blankState, load(s) { S = Object.assign(defaultState(), s); ui.mk = null; ui.rmk = null; ui.wOff = 0; startSession(); },
     noLimit: typeof noLimit === 'function' ? noLimit : () => false, MonthView(mk) { ui.mk = mk; return MonthView(); }, report(per, mk) { ui.rper = per; ui.rmk = mk; return report(); }, ${NAMES.join(', ')} };
@@ -31,7 +31,11 @@ const server = http.createServer((q, r) => {
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 await start(); await nav(`http://127.0.0.1:${server.address().port}/`);
-let bad = []; for (let i = 0; i < N; i += 50) bad = bad.concat(await ev(`STRESS.run(${SEED + i}, ${Math.min(50, N - i)})`));
+let bad = []; for (let i = 0; i < N; i += 25) {
+  bad = bad.concat(await ev(`STRESS.run(${SEED + i}, ${Math.min(25, N - i)})`));
+  // Chrome holds on to gigabytes of old screens otherwise, and runs the computer out of memory.
+  await send('HeapProfiler.collectGarbage');
+}
 const by = {}; bad.forEach((b) => (by[b.rule] = by[b.rule] || []).push(b));
 Object.entries(by).forEach(([k, l]) => { check(false, `${k} (${new Set(l.map((x) => x.seed)).size} of ${N} made up lives)`); l.slice(0, +(process.env.STRESS_SHOW || 3)).forEach((x) => console.log(`     seed ${x.seed}, today ${x.today}: ${x.info}`)); });
 check(!bad.length, `${N} made up lives, every rule holds (seeds ${SEED} to ${SEED + N - 1})`);

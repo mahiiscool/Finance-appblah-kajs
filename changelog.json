@@ -1,5 +1,68 @@
 [
   {
+    "v": 71,
+    "date": "2026-12-22",
+    "title": "Another big round of bug fixes",
+    "items": [
+      {
+        "type": "fix",
+        "text": "The app now opens even when your phone has a signal but the internet is stuck. After about 3 seconds it opens from the copy saved on your phone."
+      },
+      {
+        "type": "fix",
+        "text": "In Yearly costs, if you pay before it is all set aside, the rest now really comes out of General savings. Before, the app said so but the number did not move."
+      },
+      {
+        "type": "fix",
+        "text": "Deleting a yearly cost now moves the money you set aside for it to General savings. Before, a month you already closed asked you to move that money a second time."
+      },
+      {
+        "type": "change",
+        "text": "Taking money back out of a yearly cost now has its own button, because the iPhone keypad has no minus sign."
+      },
+      {
+        "type": "fix",
+        "text": "Something small you log under the same type as an autopay bill, like a snack at the gym, no longer cancels that bill for the month. It takes at least two thirds of the bill now."
+      },
+      {
+        "type": "fix",
+        "text": "If you start using the app in the middle of a month, savings tracking begins with your first full month. Before, it nagged you to close out a month you only partly logged."
+      },
+      {
+        "type": "fix",
+        "text": "When you import transactions, changing an amount and then tapping Save now works on the first tap."
+      },
+      {
+        "type": "fix",
+        "text": "Tapping Add a bill in setup and then leaving it empty no longer leaves a fake bill for nothing behind."
+      },
+      {
+        "type": "fix",
+        "text": "With Card balances on, money you save on payday or set aside for yearly costs now moves from checking to savings, and undoing it moves it back."
+      },
+      {
+        "type": "fix",
+        "text": "Starting over with a blank budget no longer changes the weeks and months you already finished."
+      },
+      {
+        "type": "fix",
+        "text": "In January the Savings card names the year it is showing instead of calling last year This year."
+      },
+      {
+        "type": "fix",
+        "text": "A card payoff plan no longer says a payment is overdue when the due day passed before you made the plan."
+      },
+      {
+        "type": "fix",
+        "text": "Spending trends no longer shows Infinity when a type had more refunds than purchases."
+      },
+      {
+        "type": "fix",
+        "text": "Goal amounts are always kept to exact cents."
+      }
+    ]
+  },
+  {
     "v": 70,
     "date": "2026-12-22",
     "title": "Simpler money math",
