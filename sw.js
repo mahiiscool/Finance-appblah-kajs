@@ -1,4 +1,4 @@
-const CACHE = 'money-v73';
+const CACHE = 'money-v74';
 const ASSETS = ['./', 'index.html', 'styles.css', 'core.js', 'vault.js', 'app.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'changelog.json'];
 // These carry the version in them, so a copy with an old one is never saved. node tests/set-version.mjs writes it in all of them.
 const MARKED = ['index.html', 'styles.css', 'core.js', 'app.js', 'changelog.json'];

@@ -307,8 +307,31 @@ window.STRESS = (() => {
       window.__clock(t, L.hour); S.expenses = keep; S.incomeFix = fix0;
     }
 
+    // --- anything you log and then delete leaves the saved data exactly as it was, not only the totals
+    function undo() {
+      const fd = (o) => ({ get: (k) => (o[k] === undefined ? null : o[k]) });
+      const all = () => JSON.stringify([S.expenses, S.paychecks, S.goals, S.accounts, Object.entries(S.incomeFix || {}).sort(), S.pulled || {}, S.covers || [], S.leftover, S.yearly, S.bills, S.wish]);
+      const same = (what, go, back) => { const a = all(), n = S.expenses.length; go(); const b = all(); back(S.expenses[n]); rule(a !== b, 'the test really changed something', what); rule(all() === a, 'logging something and deleting it leaves no trace', { what, was: a.length, is: all().length }); };
+      const del = (e) => A.actions.delExp({ id: e.id }), d = add(t, -int(0, 40)), accts = S.accounts.map((x) => x.id).concat('cash');
+      same('purchase', () => A.forms.expense(fd({ amount: String(cash(1, 90)), cat: pick(['food', 'gas', 'fun']), src: pick(['budget', 'sav', 'hh']), account: pick(accts), date: d, note: 'Undo' })), del);
+      S.goals.ins.due = add(t, int(-10, 40)); same('insurance', () => A.forms.insPay(fd({ amount: '600', account: pick(accts), date: t, next: 'on' })), del);
+      const p = () => S.paychecks[S.paychecks.length - 1];
+      same('paycheck', () => A.forms.paycheck(fd({ amount: String(cash(50, 3000)), date: t, toGoals: odds(0.5) ? 'on' : null, toChk: odds(0.5) ? 'on' : null })), () => A.actions.delPay({ id: p().id }));
+      same('cover', () => { S.covers = S.covers || []; A.forms.cover(fd({ ws: sun(t), amount: '12.34' })); }, () => A.actions.uncover({ id: S.covers[S.covers.length - 1].id }));
+      const w = S.expenses.find((e) => e.amount > 1 && e.date <= t && !e.forOther && !e.fromYearly);
+      if (w) { w.refundPending = true; w.pendSince = w.date; const l = S.expenses.length, r0 = JSON.stringify([w.refundPending, w.pendSince]), c0 = core(); A.forms.refundCame(fd({ id: w.id, amount: String(w.amount), date: t })); del(S.expenses[l]); rule(JSON.stringify([w.refundPending, w.pendSince]) === r0 && core() === c0, 'deleting a refund waits for it again'); w.refundPending = false; delete w.pendSince; }
+      S.goals.ins.due = '';
+    }
+    // --- a bill you paid and then cancel is done for the month: what is still to come does not move
+    function cancel() {
+      const b = S.bills.find((x) => { const l = S.expenses.filter((e) => e.cat === x.cat && mOf(e.date) === cur); return x.amount > 0 && l.some((e) => e.billId === x.id && e.amount === x.amount) && l.every((e) => e.billId && counts(e) && e.amount > 0); });
+      if (!b) return; const keep = JSON.stringify([S.bills, S.budget, S.cats]), was = A.projectedLeftover(cur); A.actions.delBill({ id: b.id });
+      rule(near(A.projectedLeftover(cur), was), 'cancelling a bill you already paid never changes on track', { cat: b.cat, was, is: A.projectedLeftover(cur) });
+      const old = JSON.parse(keep); S.bills = old[0]; S.budget = old[1]; S.cats = old[2];
+    }
+
     const step = (n, f) => { try { f(); } catch (e) { rule(false, 'the app does not crash', n + ': ' + (e.stack || e).toString().slice(0, 300)); } };
-    step('ledger', () => ledger('open')); step('screens', () => screens('open')); step('limits', limits); step('separate', separate); step('bills', bills); step('trackers', trackers); step('yearly', yearly); step('oneRule', oneRule); step('onTrack', onTrack); step('quiet', quiet); step('raise', raise); step('settle', settle); step('screens2', () => screens('closed'));
+    step('ledger', () => ledger('open')); step('screens', () => screens('open')); step('limits', limits); step('separate', separate); step('bills', bills); step('trackers', trackers); step('yearly', yearly); step('oneRule', oneRule); step('undo', undo); step('cancel', cancel); step('onTrack', onTrack); step('quiet', quiet); step('raise', raise); step('settle', settle); step('screens2', () => screens('closed'));
     // Saved money is always whole cents
     const loose = []; [S.expenses, S.paychecks, S.covers || [], S.accounts.map((a) => ({ amount: a.balance }))].concat(Object.values(S.goals).map((g) => g.contribs)).forEach((l) => l.forEach((x) => { if (Math.round(x.amount * 100) / 100 !== x.amount) loose.push(x.amount); }));
     Object.values(S.pulled || {}).concat(Object.values(S.leftover.moved)).forEach((v) => { if (Math.round(v * 100) / 100 !== v) loose.push(v); });

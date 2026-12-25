@@ -1,5 +1,5 @@
 'use strict';
-// money-v73
+// money-v74
 (function () {
   const C = Core, V = Vault;
   let S = null;
@@ -15,6 +15,8 @@
   const fm = (n) => C.money(n);
   // fm never shows a minus, so anything that can go below zero says so in words.
   const fmPot = (n) => fm(n) + (n < -0.004 ? ' below zero' : ''), fmBack = (n) => fm(n) + (n < -0.004 ? ' back' : '');
+  // A limit that overspending pushed below zero leaves nothing to spend, so it shows as zero. What is over it shows on its own.
+  const fmLim = (n) => fm(Math.max(0, n));
   const mahi = () => !S || S.persona !== 'blank';
   // Hash of Mahi's setup password (salted with money-app|). Only a deterrent: it keeps people from loading his preset budget by accident.
   const MAHI_PASS = 'dbdf7247f631e3890c6fe62433b28eae3c0cc67852c92bf87f176ebada2aaf33';
@@ -328,7 +330,7 @@
     const left = payLeft(p), pct = p.amount > 0 ? (p.spent + p.saved) / p.amount : 0, wk = C.round2(p.flex / (days / 7));
     const bills = C.round2(p.spent - p.flex);
     let h = `<p class="tc big ${left < 0 ? 'r' : ''}">${fm(left)}</p><p class="tc muted">${left < 0 ? 'more than this paycheck' : 'left of this paycheck'} (${fm(p.amount)} from ${C.shortDate(p.start)})</p>${bar(pct, left < 0 ? 'r' : C.status(Math.min(pct, 0.74)))}`;
-    h += `<div class="row mt12"><span>Spending money</span><b>${fm(p.flex)}</b></div><div class="row"><span>Bills and fixed costs</span><b>${fm(bills)}</b></div>${p.saved > 0 ? `<div class="row"><span>Moved to savings</span><b class="g">${fm(p.saved)}</b></div>` : ''}<div class="row"><span>Day ${days} of about ${Math.max(days, C.daysBetween(p.start, np))}</span><b>${toNext > 0 ? 'Payday in ' + toNext + ' day' + (toNext === 1 ? '' : 's') : 'Payday is due'}</b></div>`;
+    h += `<div class="row mt12"><span>Spending money</span><b>${fmBack(p.flex)}</b></div><div class="row"><span>Bills and fixed costs</span><b>${fmBack(bills)}</b></div>${p.saved > 0 ? `<div class="row"><span>Moved to savings</span><b class="g">${fm(p.saved)}</b></div>` : ''}<div class="row"><span>Day ${days} of about ${Math.max(days, C.daysBetween(p.start, np))}</span><b>${toNext > 0 ? 'Payday in ' + toNext + ' day' + (toNext === 1 ? '' : 's') : 'Payday is due'}</b></div>`;
     h += `<p class="tc muted small mt8">${days >= 7 ? `About ${fm(wk)} a week on spending money so far. ` : ''}No weekly limit, just where your paycheck is going.</p>`;
     if (!(S.budget.summer.pay > 0)) h += '<p class="small y">Your summer pay is not set, so the month numbers only count paychecks you already logged.</p><button class="mt8 btn small" data-act="openMore" data-v="budgetEdit">Set my summer pay</button>';
     const keys = Object.keys(p.by).filter((k) => p.by[k] > 0.004).sort((a, c) => p.by[c] - p.by[a]);
@@ -336,17 +338,19 @@
     if (keys.length) h += '<p class="label mt">Where it went</p>' + keys.map((k) => `<div class="rline"><div class="row"><span>${esc(catName(k))}</span><b>${fm(p.by[k])} <span class="muted small">${Math.round(p.by[k] / tot * 100)}%</span></b></div>${bar(p.by[k] / tot, 'b')}</div>`).join('');
     return card('This paycheck', h + btns + (per.length > 1 ? '<button class="mt8 btn small" data-act="payHistory">Past paychecks</button>' : '') + '<p class="muted small mt8">How this works: in summer the app follows each paycheck until the next one instead of a weekly limit. It shows what is left of it, what went to spending money versus bills, and about how much you spend a week. Prefer a strict weekly budget in summer too? You can switch back any time.</p><button class="mt8 btn small" data-act="summerWeekly">Use a weekly limit instead</button>');
   }
+  // More refunds than purchases in a week is money back, not spending.
+  const spentWord = (sp, lim) => (sp < 0 ? `${fmBack(sp)} on top of your ${fmLim(lim)}` : `${fm(sp)} of ${fmLim(lim)} spent`);
   // The weekly spending money card, used on Home and in Budget > Week.
   function weekHero(ws, isNow) {
-    if (noLimit(ws)) return `<p class="tc big">${fm(weekSpend(ws))}</p><p class="tc muted">spent ${isNow ? 'this' : 'that'} week</p><p class="tc muted small">No weekly limit. In summer the app follows each paycheck instead.</p>`;
+    if (noLimit(ws)) return `<p class="tc big">${fmBack(weekSpend(ws))}</p><p class="tc muted">spent ${isNow ? 'this' : 'that'} week</p><p class="tc muted small">No weekly limit. In summer the app follows each paycheck instead.</p>`;
     const base = fwAt(ws), we = C.addDays(ws, 6), fw = weekLimit(ws), drop = lastDrop, cut = lastRollCut, sp = weekSpend(ws), left = C.round2(fw - sp), pct = fw > 0 ? sp / fw : (fw < 0 || sp > 0 ? 1 : 0);
     const t = C.today(), days = daysToSunday();
     const today = flexBetween(t, t);
     let h = ring(pct, C.status(pct), fm(left), left < 0 ? 'over' : isNow ? 'left this week' : 'left that week');
     if (isNow) {
-      h += left > 0 ? `<p class="tc med">${fm(left / days)} a day for the next ${days} day${days === 1 ? '' : 's'}</p>` : `<p class="tc med r">${fm(-left)} over. Try to spend nothing until Sunday.</p>`;
-      h += `<p class="tc muted">${fm(sp)} of ${fm(fw)} spent. Today: ${fm(today)}.</p>`;
-    } else h += `<p class="tc muted">${fm(sp)} of ${fm(fw)} spent, ${C.shortDate(ws)} to ${C.shortDate(we)}.</p>`;
+      h += left > 0 ? `<p class="tc med">${fm(left / days)} a day for the next ${days} day${days === 1 ? '' : 's'}</p>` : left < 0 ? `<p class="tc med r">${fm(-left)} over. Try to spend nothing until Sunday.</p>` : '<p class="tc med y">That is all of it. Try to spend nothing until Sunday.</p>';
+      h += `<p class="tc muted">${spentWord(sp, fw)}. Today: ${fmBack(today)}.</p>`;
+    } else h += `<p class="tc muted">${spentWord(sp, fw)}, ${C.shortDate(ws)} to ${C.shortDate(we)}.</p>`;
     const cv = coverOf(ws);
     if (cv) h += `<p class="tc muted small">Includes ${fm(cv)} covered by savings.</p>`;
     if (fw - cv > base) h += `<p class="tc muted small">Includes ${fm(fw - cv - base)} rolled over from earlier weeks.</p>`;
@@ -501,7 +505,9 @@
   function billsDone(cat, mk, net) {
     const bills = S.bills.filter((x) => x.cat === cat); if (!bills.length) return net;
     const paid = (b) => sum(S.expenses.filter((e) => e.billId === b.id && billMk(e) === mk), (e) => e.amount), here = (b) => spentMonth(mk, (e) => e.billId === b.id && e.cat === cat && billMk(e) === mk);
-    let done = 0, other = spentMonth(mk, (e) => e.cat === cat && e.amount > 0);
+    // A payment for a bill you deleted or cancelled is over with. It never uses up money for the bills still to come, unless one of them is that bill added again.
+    const gone = (e) => e.billId && !S.bills.some((x) => x.id === e.billId) && !bills.some((x) => !billPaid(x, mk) && chargeFor(x, mk) === e);
+    let done = 0, other = spentMonth(mk, (e) => e.cat === cat && e.amount > 0 && !gone(e));
     bills.forEach((x) => {
       if (billOff(x, mk)) { done += x.amount; return; }
       if (!billPaid(x, mk)) return;
@@ -593,7 +599,7 @@
     if (!lim && !fills.length && !gasFills().length) return '';
     const sp = C.round2(sum(fills, (e) => e.amount)); fills = fills.filter((e) => e.amount > 0); const day = +t.slice(8), days = dim(mk), pace = C.round2(sp / day * days);
     const pct = lim ? sp / lim : 0, cls = C.status(pct);
-    let inner = `<p class="big ${sp > lim && lim ? 'r' : ''}">${fm(sp)} <span class="muted med">of ${fm(lim)}</span></p>${lim ? bar(pct, cls) : ''}`;
+    let inner = `<p class="big ${sp > lim && lim ? 'r' : ''}">${fmBack(sp)} <span class="muted med">of ${fm(lim)}</span></p>${lim ? bar(pct, cls) : ''}`;
     if (fills.length) {
       inner += `<p class="muted">${fills.length} fill up${fills.length === 1 ? '' : 's'}, about ${fm(sp / fills.length)} each. Last one ${C.shortDate(fills[0].date)}, ${agoText(fills[0].date)}.</p><button class="btn small" data-act="editExp" data-id="${fills[0].id}">Wrong day? Change it</button>`;
       if (lim) inner += sp > lim ? `<p class="r">${fm(sp - lim)} over your gas budget.</p>` : day >= 7 ? `<p class="${pace > lim ? 'y' : 'g'}">On pace for ${fm(pace)} this month${pace > lim ? ', ' + fm(pace - lim) + ' over' : ', so about ' + fm(lim - pace) + ' goes to savings'}.</p>` : `<p class="muted">${fm(lim - sp)} left for gas this month.</p>`;
@@ -698,10 +704,11 @@
   }
   // A charge already logged or imported that is really this bill, so checking the bill off does not count it twice.
   // A bill you deleted and added again already has its payment for the month, so that one counts too, even at another amount.
+  // With another name it has to be a bill you added after that payment, or a cancelled subscription would stand in for a different one at the same price.
   function chargeFor(b, mk) {
     const c = C.cents(b.amount), words = billWords(b), name = String(b.name || '').trim().toLowerCase();
     const old = S.expenses.filter((e) => e.billId && e.amount > 0 && counted(e) && billMk(e) === mk && !S.bills.some((x) => x.id === e.billId));
-    const back = old.find((e) => name && String(e.note || '').trim().toLowerCase() === name) || old.find((e) => e.cat === b.cat && C.cents(e.amount) === c);
+    const back = old.find((e) => name && String(e.note || '').trim().toLowerCase() === name) || (b.added ? old.find((e) => e.cat === b.cat && C.cents(e.amount) === c && e.date <= b.added) : null);
     if (back) return back;
     const list = S.expenses.filter((e) => !e.billId && e.amount > 0 && counted(e) && C.monthKey(e.date) === mk && C.cents(e.amount) === c);
     return list.find((e) => words.some((w) => String(e.note || '').toLowerCase().includes(w))) || list.find((e) => e.cat === b.cat) || null;
@@ -1067,7 +1074,7 @@
       sunday: () => {
         let h = '';
       if (new Date().getDay() === 0 && !S.dismissed['sun' + t]) {
-        h += card('Sunday review', `<p class="med">Review the week</p>${(() => { const w = pastWeeks(1)[0]; return w && w.free ? `<p>Last week: ${fm(w.sp)} of spending money.</p>` : w ? `<p class="${w.sp > w.lim ? 'r' : 'g'}">Last week: ${fm(w.sp)} of ${fm(w.lim)}, ${fm(Math.abs(w.lim - w.sp))} ${w.sp > w.lim ? 'over' : 'under'}.</p>` : ''; })()}<div class="btns"><button class="btn" data-act="sundayWeek">Last week's report</button></div><button class="mt btn" data-act="dismissSun">Dismiss</button>`, 'note');
+        h += card('Sunday review', `<p class="med">Review the week</p>${(() => { const w = pastWeeks(1)[0]; return w && w.free ? `<p>Last week: ${fmBack(w.sp)} of spending money.</p>` : w ? `<p class="${w.sp > w.lim ? 'r' : 'g'}">Last week: ${fmBack(w.sp)} of ${fmLim(w.lim)}, ${fm(Math.abs(w.lim - w.sp))} ${w.sp > w.lim ? 'over' : 'under'}.</p>` : ''; })()}<div class="btns"><button class="btn" data-act="sundayWeek">Last week's report</button></div><button class="mt btn" data-act="dismissSun">Dismiss</button>`, 'note');
       }
         return h;
       },
@@ -1100,7 +1107,7 @@
       recent: () => {
         let h = '';
       const pw = pastWeeks(4), ul = underLine(pw);
-      if (pw.length) h += card('Recent weeks', (ul ? `<p class="med">${ul}</p>` : '') + pw.map((w) => `<div class="row item"><span>${C.shortDate(w.ws)}</span><b class="${w.free ? '' : wkOver(w) ? 'r' : 'g'}">${fm(w.sp)} <span class="muted small">${weekWord(w)}</span></b></div>`).join(''));
+      if (pw.length) h += card('Recent weeks', (ul ? `<p class="med">${ul}</p>` : '') + pw.map((w) => `<div class="row item"><span>${C.shortDate(w.ws)}</span><b class="${w.free ? '' : wkOver(w) ? 'r' : 'g'}">${fmBack(w.sp)} <span class="muted small">${weekWord(w)}</span></b></div>`).join(''));
         return h;
       },
       bills: () => {
@@ -1155,7 +1162,7 @@
     const pw = pastWeeks(8);
     if (pw.length) {
       const avg = sum(pw, (w) => w.sp) / pw.length, mx = Math.max(...pw.map((w) => (w.free ? w.sp : Math.max(w.sp, w.lim))), 1);
-      h += card('Past weeks', `<p class="muted">Average ${fm(avg)} a week.${underLine(pw) ? ' ' + underLine(pw) + '.' : ''}</p>` + pw.map((w) => `<div class="rline"><div class="row"><span>${C.shortDate(w.ws)}</span><b class="${wkOver(w) ? 'r' : ''}">${fm(w.sp)}${w.free ? '' : ` <span class="muted small">of ${fm(w.lim)}</span>`}</b></div>${bar(w.sp / mx, w.free ? 'b' : wkOver(w) ? 'r' : 'g')}</div>`).join(''));
+      h += card('Past weeks', `<p class="muted">Average ${fmBack(avg)} a week.${underLine(pw) ? ' ' + underLine(pw) + '.' : ''}</p>` + pw.map((w) => `<div class="rline"><div class="row"><span>${C.shortDate(w.ws)}</span><b class="${wkOver(w) ? 'r' : ''}">${fmBack(w.sp)}${w.free ? '' : ` <span class="muted small">of ${fmLim(w.lim)}</span>`}</b></div>${bar(w.sp / mx, w.free ? 'b' : wkOver(w) ? 'r' : 'g')}</div>`).join(''));
     }
     return h;
   }
@@ -1165,13 +1172,13 @@
     const wk = [...new Set(daysOf(mk).map(C.weekStart))], flexSp = monthFlex(mk), pm = monthPlan(mk);
     const parts = S.cats.filter((c) => c.kind === 'flex').map((c) => ({ c, v: flexIn(mk, c.id) })).filter((x) => Math.abs(x.v) > 0.004).map((x) => esc(x.c.name) + ' ' + fm(x.v) + (x.v < 0 ? ' back' : '')).join(', ');
     const pp = pm ? flexSp / pm : (flexSp ? 2 : 0), pc = C.status(pp), fws = wk.map(fwAt), fwSame = fws.every((v) => v === fws[0]);
-    const poolRow = `<div class="item"><div class="row"><span class="t">Spending money</span><span class="${pc}">${fm(flexSp)} of ${fm(pm)}</span></div>${bar(pp, pc)}<div class="muted small">${dim(mk)} days${fwSame ? ' at ' + fm(fws[0] || 0) + ' a week' : ''}. ${flexSp > pm ? fm(flexSp - pm) + ' over' : fm(pm - flexSp) + ' left'}${parts ? '. ' + parts : ''}</div></div>`;
+    const poolRow = `<div class="item"><div class="row"><span class="t">Spending money</span><span class="${pc}">${fmBack(flexSp)} of ${fm(pm)}</span></div>${bar(pp, pc)}<div class="muted small">${dim(mk)} days${fwSame ? ' at ' + fm(fws[0] || 0) + ' a week' : ''}. ${flexSp > pm ? fm(flexSp - pm) + ' over' : fm(pm - flexSp) + ' left'}${parts ? '. ' + parts : ''}</div></div>`;
     const rows = poolRow + S.cats.filter((c) => c.kind === 'fixed' && ((b.amounts[c.id] || 0) > 0 || (ms[c.id] || 0) > 0)).map((c) => {
       const amt = b.amounts[c.id] || 0, sp = ms[c.id] || 0, pct = amt ? sp / amt : (sp ? 2 : 0), cls = S.bills.some((x) => x.cat === c.id) && sp <= amt ? 'g' : C.status(pct);
       // A bill paid in full is done, not close to a limit, so it stays green.
       const ab = S.bills.filter((x) => x.auto && x.cat === c.id), wait = ab.filter((x) => mk >= (x.autoSince || '9999') && !autoDone(x, mk));
       const an = ab.length ? '. ' + (wait.length ? wait.map((x) => esc(x.name) + ' autopay ' + (x.day ? 'on ' + C.shortDate(dueDate(mk, x.day)) : 'on the 1st')).join(', ') : 'Autopay') : '';
-      return `<div class="item"><div class="row"><span class="t">${esc(c.name)}</span><span class="${cls}">${fm(sp)} of ${fm(amt)}</span></div>${bar(pct, cls)}<div class="muted small">${sp > amt ? fm(sp - amt) + ' over' : fm(amt - sp) + ' left'}${an}</div></div>`;
+      return `<div class="item"><div class="row"><span class="t">${esc(c.name)}</span><span class="${cls}">${fmBack(sp)} of ${fm(amt)}</span></div>${bar(pct, cls)}<div class="muted small">${sp > amt ? fm(sp - amt) + ' over' : fm(amt - sp) + ' left'}${an}</div></div>`;
     }).join('');
     if (mk < LO().start) h += card('Savings pull', `<p class="muted">Savings tracking starts ${C.monthName(LO().start)}, so there is nothing to pull for this month.</p>` + payList(mk));
     else { const co = closeOut(mk), row = (l, v, cls, sub) => `<div class="row item"><span>${l}${sub ? `<br><span class="muted small">${sub}</span>` : ''}</span><b class="${cls || ''}">${fm(v)}</b></div>`;
@@ -1211,7 +1218,7 @@
       if (typ.pay > 0 && !switchedIn(mk)) { const cmp = done ? C.round2(o.lv - typ.save) : null;
         mr += `<p class="label mt">A typical month</p>` + row('Usual income', typ.pay) + row('Whole budget', typ.plan, '', `Bills and fixed costs plus ${dim(mk)} days of weekly money`) + row('Usually saves', typ.save, typ.save >= 0 ? 'g' : 'r');
         if (done && !est) mr += `<p class="small ${cmp >= 0 ? 'g' : 'y'} mt8">${Math.abs(cmp) < 0.01 ? 'Right on a typical month.' : `${fm(Math.abs(cmp))} ${cmp > 0 ? 'more' : 'less'} than a typical month.`}</p>`; }
-      mr += `<div class="row item mt8"><span>Weekly money</span><b class="${o.over ? 'r' : 'g'}">${fm(o.flex)} of ${fm(o.plan)}</b></div>` + (monthOverNote(mk, done) || (done ? '<p class="small g">Weekly money stayed under the plan this month.</p>' : weekPaceNote(mk, o)));
+      mr += `<div class="row item mt8"><span>Weekly money</span><b class="${o.over ? 'r' : 'g'}">${fmBack(o.flex)} of ${fm(o.plan)}</b></div>` + (monthOverNote(mk, done) || (done ? '<p class="small g">Weekly money stayed under the plan this month.</p>' : weekPaceNote(mk, o)));
       mr += `<p class="muted small mt8">Saved is your paychecks minus your bills minus everything you logged. Spending less than the budget on gas, haircuts, or weekly money counts as saved.</p>`;
       h += card('Month result', mr); }
     const fs = sum(S.expenses.filter((e) => e.paidFromSavings && C.monthKey(e.date) === mk), (e) => e.amount);
@@ -1307,7 +1314,7 @@
     h += `<button class="mb16 btn primary" data-act="logBonus">Log bonus</button>`;
     // mom
     const mom = S.goals.mom, momTot = goalTotal('mom'), momLeft = Math.max(0, mom.target - momTot), momMonthly = (b.amounts.mompay || 0) + (b.savings.mom || 0);
-    h += goalCard('mom', mom.target ? `<p class="big">${fm(momLeft)} <span class="muted med">left of ${fm(mom.target)}</span></p>${bar(mom.target ? momTot / mom.target : 0, 'g')}<p class="muted">${momLeft === 0 ? 'Paid off.' : momMonthly ? Math.ceil(momLeft / momMonthly) + ' months left at ' + fm(momMonthly) + ' a month.' : 'Set a monthly amount in Budget and income.'}</p>` : `<p class="muted">Enter the total you owe to see months left at ${fm(momMonthly)} a month.</p><p>Paid back so far: <b>${fm(momTot)}</b></p>`);
+    h += goalCard('mom', mom.target ? `<p class="big">${fm(momLeft)} <span class="muted med">left of ${fm(mom.target)}</span></p>${bar(mom.target ? momTot / mom.target : 0, 'g')}<p class="muted">${momLeft === 0 ? 'Paid off.' : momMonthly ? plural(Math.ceil(momLeft / momMonthly), 'month') + ' left at ' + fm(momMonthly) + ' a month.' : 'Set a monthly amount in Budget and income.'}</p>` : `<p class="muted">Enter the total you owe to see months left at ${fm(momMonthly)} a month.</p><p>Paid back so far: <b>${fm(momTot)}</b></p>`);
     // insurance
     const ins = S.goals.ins, insTot = goalTotal('ins');
     let insLine = '<p class="muted">Set the due date to see what you need each month.</p>';
@@ -1319,7 +1326,7 @@
         const more = need <= 0 ? 'Fully funded.' + (ap ? ' Autopay keeps adding ' + fm(ap.amt) + ' a month, and the extra counts toward the next bill.' : '')
           : ap && ap.full ? 'Autopay adds ' + fm(ap.amt) + ' a month, so it is full by ' + C.shortDate(ap.full) + '.'
           : ap ? 'Autopay adds ' + fm(ap.amt) + ' a month, which still leaves ' + fm(ap.short) + ' to add by then.' : 'Needs about ' + fm(need / months) + ' a month.';
-        insLine = `<p class="muted">Due ${C.shortDate(ins.due)}, ${dd} days away. ${more}</p>`;
+        insLine = `<p class="muted">Due ${C.shortDate(ins.due)}, ${dd === 0 ? 'today' : plural(dd, 'day') + ' away'}. ${more}</p>`;
       }
     }
     h += goalCard('ins', `<p class="big ${insTot < 0 ? 'r' : ''}">${fmPot(insTot)} <span class="muted med">of ${fm(ins.target)}</span></p>${bar(ins.target ? insTot / ins.target : 0, C.status(0.5))}${insLine}<p class="muted small">Car insurance spending counts toward this.</p><button class="mt8 btn" data-act="insPaySheet">I paid the insurance bill</button>`);
@@ -1368,7 +1375,7 @@
   const GUIDE = [
     ['Your weekly money', 'The ring on Home is how much you have left to spend this week on everything that is not a bill: food, fun, shopping. Gas is not in it: gas is its own monthly amount. Haircuts and personal care are monthly too, unless you pick Pay for them out of my weekly money in Quick setup (Budget step). A new week starts every Sunday. Green means you are fine, yellow means slow down, red means you went over.', [['Open this week', 'weekDetail', {}]]],
     ['Log what you spend', 'Tap the blue plus button at the bottom. Type the amount, tap what it was for, and Save. That is it. More options has the date, which card you used, and refunds. Forgot something last week? In Budget, tap Previous, then tap any purchase to fix it, or tap Add a purchase to that week.', [['Log something', 'add', {}]]],
-    ['Payday', 'Every time you get paid, tap I got paid on Home and type the amount that landed in your account. The app shows where the paycheck should go. Logging every paycheck is what lets the app tell you if you came up short. Logged a wrong one? Budget, Month lists your paychecks, and Delete undoes it. Rather type one total for the month? Budget, Month, Set this month\'s income. If the paychecks you log add up to more than that, the app counts the paychecks.', [['I got paid', 'paycheck', {}], ['See this month', 'bview', { v: 'month', go: 1 }]]],
+    ['Payday', 'Every time you get paid, tap I got paid on Home and type the amount that landed in your account. The app shows where the paycheck should go. Logging every paycheck is what lets the app tell you if you came up short. Logged a wrong one? Budget, Month lists your paychecks, and Delete undoes it, even a month total it replaced. Rather type one total for the month? Budget, Month, Set this month\'s income. If the paychecks you log add up to more than that, the app counts the paychecks.', [['I got paid', 'paycheck', {}], ['See this month', 'bview', { v: 'month', go: 1 }]]],
     ['Bills', 'Your monthly bills live in More, Recurring bills. Adding one there also adds it to your monthly budget, and changing or deleting it updates the budget too. Check a bill off when you pay it. If a bank import already brought in that charge, checking it off matches it, so it only counts once. Logging a bill yourself, like a haircut, checks it off too, and if it cost less than usual the difference counts as saved. Something small of the same type, like a tip, does not. Give each one a due day to get reminders. If something in your budget has no bill yet, Recurring bills lists it under In your budget, not a bill yet: tap Make it a bill, or Not a bill for things you log yourself like gas.', [['Recurring bills', 'openMore', { v: 'bills' }]]],
     ['Autopay bills', 'You do not have to find this setting. Home asks about each bill once: tap Yes, autopay if it comes out by itself. You can also open it in Recurring bills and tick Autopay. Subscriptions you add from More, Budget and income start on Autopay and get checked off right away if their day already passed this month. From then on the app checks it off for you every month: on its due day, or on the 1st if it has no due day. It counts as spent right away, so you never log it. If the bank charge shows up in an import, it is matched to the bill, so it only counts once. Paid it yourself before its due day? Log it under the same type and the app does not count it again, as long as it is at least two thirds of the bill. Skipped a month or cancelled it? Uncheck it for that month and the app leaves it off and does not call it late. Uncheck Autopay to stop it for good. If it autopays on a credit card, set Paid from to that card so the card balance is right.', [['Recurring bills', 'openMore', { v: 'bills' }]]],
     ['How your month adds up', 'Budget, Month, Month result shows the math. What you saved = the paychecks you logged that month, minus your bills (autopay ones count by themselves), minus everything you logged (gas, haircut, weekly money, and the rest). Spending less than the budget on gas or anything else counts as saved. A paycheck counts in the month it lands in your bank, even if the work was last month. It also shows a typical month: your usual income minus your whole budget, so you can see if this month was better or worse. A raise or a new price later never changes a month that is over. If a month cost more than you made, the 1st tells you to pull the difference from savings.', [['See this month', 'bview', { v: 'month', go: 1 }]]],
@@ -1632,23 +1639,25 @@
   function affordHTML(price, cat) {
     if (!(price > 0)) return '';
     const t = C.today(), mk = C.monthKey(t), b = budgetOf(), ms = monthSpend(mk), ws = C.weekStart(t);
+    // Whole cents, so buying exactly what is left never comes out a tiny fraction over.
+    const less = (v) => C.round2(v - price);
     const line = (label, left, after) => `<div class="item"><div class="t">${label}</div><div class="row"><span class="muted">Now</span><span>${fm(left)} ${left < 0 ? 'over' : 'left'}</span></div><div class="row"><span class="muted">After</span><b class="${after < 0 ? 'r' : after < price ? 'y' : 'g'}">${fm(after)} ${after < 0 ? 'over' : 'left'}</b></div></div>`;
     let out = '';
     if (isFlex(cat)) {
       const pp = byPay() ? payPeriods().pop() : null, l = byPay() ? (pp ? payLeft(pp) : null) : weekLeft(ws), wide = byPay() ? 'this paycheck' : 'this week';
-      if (l !== null) out += line(byPay() ? 'This paycheck' : 'This week, spending money', l, l - price);
-      const pl = monthPlan(mk) - monthFlex(mk);
-      out += line('This month, spending money', pl, pl - price);
+      if (l !== null) out += line(byPay() ? 'This paycheck' : 'This week, spending money', l, less(l));
+      const pl = C.round2(monthPlan(mk) - monthFlex(mk));
+      out += line('This month, spending money', pl, less(pl));
       const tl0 = C.round2(monthBudget(mk) - monthOut(mk));
-      out += line('This month, whole budget', tl0, tl0 - price);
-      const bad = (l !== null && l - price < 0) || pl - price < 0;
-      return card('Impact', (bad ? '<p class="med r">That puts you over your spending money.</p>' : (l !== null && l - price < price ? `<p class="med y">It fits, but ${wide} gets tight.</p>` : '<p class="med g">It fits comfortably.</p>')) + out);
+      out += line('This month, whole budget', tl0, less(tl0));
+      const bad = (l !== null && less(l) < 0) || less(pl) < 0;
+      return card('Impact', (bad ? '<p class="med r">That puts you over your spending money.</p>' : (l !== null && less(l) < price ? `<p class="med y">It fits, but ${wide} gets tight.</p>` : '<p class="med g">It fits comfortably.</p>')) + out);
     }
-    const cl = (b.amounts[cat] || 0) - (ms[cat] || 0);
-    out += line('This month, ' + esc(catName(cat)), cl, cl - price);
+    const cl = C.round2((b.amounts[cat] || 0) - (ms[cat] || 0));
+    out += line('This month, ' + esc(catName(cat)), cl, less(cl));
     const tl = C.round2(monthBudget(mk) - monthOut(mk));
-    out += line('This month, whole budget', tl, tl - price);
-    const verdict = (cl - price < 0 || tl - price < 0) ? '<p class="med r">That puts you over budget.</p>' : (cl - price < price ? '<p class="med y">It fits, but it gets tight.</p>' : '<p class="med g">It fits comfortably.</p>');
+    out += line('This month, whole budget', tl, less(tl));
+    const verdict = (less(cl) < 0 || less(tl) < 0) ? '<p class="med r">That puts you over budget.</p>' : (less(cl) < price ? '<p class="med y">It fits, but it gets tight.</p>' : '<p class="med g">It fits comfortably.</p>');
     return card('Impact', verdict + out);
   }
 
@@ -1662,15 +1671,15 @@
 
     const diff = C.round2(r.cmpTot - r.cmpPrev), pct = r.cmpPrev ? Math.round(Math.abs(diff) / r.cmpPrev * 100) : 0, nbw = r.billsIn ? ', not counting bills' : '';
     const cmp = !r.prevTot ? `Nothing was logged the ${unit} before.` : r.prevPartial ? 'Last month was only partly tracked, so there is nothing fair to compare yet.' : !r.cmpPrev ? (r.going ? `Nothing${r.billsIn ? ' but bills' : ''} was logged by this day last ${unit}.` : `Only bills were logged the ${unit} before.`) : (Math.abs(diff) < 0.005 ? `Same as last ${unit}${nbw}` : `${fm(diff)} ${diff > 0 ? 'more' : 'less'} than last ${unit}${nbw} (${pct}%)`) + (r.going ? ', up to the same day.' : '.');
-    h += card('Total spent', `<p class="big">${fm(r.tot)}${r.plan ? ` <span class="muted med">of ${fm(r.plan)}</span>` : ''}</p>${r.plan ? bar(r.tot / r.plan, C.status(r.tot / r.plan)) : ''}<p class="${r.prevPartial ? 'muted' : diff > 0 && r.cmpPrev ? 'r' : diff < 0 && r.cmpPrev ? 'g' : 'muted'}">${cmp}</p>` +
-      `<div class="row item"><span>Purchases</span><b>${r.list.filter((e) => e.amount > 0).length}</b></div>${r.refunds ? `<div class="row item"><span>Refunds</span><b class="g">${fm(r.refunds)} back</b></div>` : ''}<div class="row item"><span>Average per day</span><b>${fm(r.tot / r.days)}</b></div>` +
+    h += card('Total spent', `<p class="big">${fmBack(r.tot)}${r.plan ? ` <span class="muted med">of ${fm(r.plan)}</span>` : ''}</p>${r.plan ? bar(r.tot / r.plan, C.status(r.tot / r.plan)) : ''}<p class="${r.prevPartial ? 'muted' : diff > 0 && r.cmpPrev ? 'r' : diff < 0 && r.cmpPrev ? 'g' : 'muted'}">${cmp}</p>` +
+      `<div class="row item"><span>Purchases</span><b>${r.list.filter((e) => e.amount > 0).length}</b></div>${r.refunds ? `<div class="row item"><span>Refunds</span><b class="g">${fm(r.refunds)} back</b></div>` : ''}<div class="row item"><span>Average per day</span><b>${fmBack(r.tot / r.days)}</b></div>` +
       (r.big ? `<div class="row item"><span>Biggest: ${esc(r.big.note || catName(r.big.cat))}</span><b>${fm(r.big.amount)}</b></div>` : ''));
 
     h += trend;
     if (isW) {
       const fw = weekLimit(r.from), fs = C.round2(sum(Object.keys(r.byCat).filter(isFlex), (k) => r.byCat[k]));
-      if (noLimit(r.from)) h += card('Spending money', `<p class="big">${fm(fs)}</p><p class="muted">No weekly limit. In summer the app follows each paycheck instead.</p>`);
-      else if (fw || budgetOf().foodWeek) h += card('Spending money', `<p class="big ${fs > fw ? 'r' : 'g'}">${fm(fs)} <span class="muted med">of ${fm(fw)}</span></p>${bar(fw > 0 ? fs / fw : 1, C.status(fw > 0 ? fs / fw : 1))}<p class="muted">${fs > fw ? fm(fs - fw) + ' over the weekly limit.' : fm(fw - fs) + ' under the weekly limit.'}</p>`);
+      if (noLimit(r.from)) h += card('Spending money', `<p class="big">${fmBack(fs)}</p><p class="muted">No weekly limit. In summer the app follows each paycheck instead.</p>`);
+      else if (fw || budgetOf().foodWeek) h += card('Spending money', `<p class="big ${fs > fw ? 'r' : 'g'}">${fmBack(fs)} <span class="muted med">of ${fmLim(fw)}</span></p>${bar(fw > 0 ? fs / fw : 1, C.status(fw > 0 ? fs / fw : 1))}<p class="muted">${fs > fw ? fm(fs - fw) + ' over the weekly limit.' : fm(fw - fs) + ' under the weekly limit.'}</p>`);
     }
 
     const cats = Object.keys(r.byCat).sort((a, c) => r.byCat[c] - r.byCat[a]);
@@ -1760,17 +1769,17 @@
     const first = S.expenses.map((e) => e.date).filter(Boolean).sort()[0] || '9999';
     const plan = isW ? 0 : cat ? (isFlex(cat) ? 0 : budgetFor(C.monthKey(r.from)).amounts[cat] || 0) : r.plan;
     const W = 320, H = 160, top = 18, bot = 22, mx = Math.max(plan, ...pts.map((p) => p.v), 1), bw = W / pts.length;
-    const y = (v) => top + (H - top - bot) * (1 - v / mx);
+    const y = (v) => top + (H - top - bot) * (1 - Math.max(0, v) / mx);
     let svg = `<svg class="trend" viewBox="0 0 ${W} ${H}" role="img" aria-label="Spending trend">`;
     pts.forEach((p, i) => {
       const cx = i * bw + bw / 2, yy = y(p.v);
       svg += `<rect class="tb${i === pts.length - 1 ? ' cur' : ''}" x="${(i * bw + bw * 0.17).toFixed(1)}" y="${yy.toFixed(1)}" width="${(bw * 0.66).toFixed(1)}" height="${Math.max(0, H - bot - yy).toFixed(1)}" rx="4"/><text class="tl" x="${cx.toFixed(1)}" y="${H - 6}">${esc(p.n)}</text>`;
-      if (p.v) svg += `<text class="tv" x="${cx.toFixed(1)}" y="${(yy - 5).toFixed(1)}">${Math.round(p.v)}</text>`;
+      if (p.v > 0) svg += `<text class="tv" x="${cx.toFixed(1)}" y="${(yy - 5).toFixed(1)}">${Math.round(p.v)}</text>`;
     });
     if (plan) svg += `<line class="tp" x1="0" x2="${W}" y1="${y(plan).toFixed(1)}" y2="${y(plan).toFixed(1)}"/>`;
     svg += '</svg>';
     const prev = pts.slice(0, -1).filter((p) => (isW ? p.b >= first : p.a >= firstFullMonth() + '-01')), avg = prev.length ? sum(prev, (p) => p.v) / prev.length : 0, cur = pts[pts.length - 1].v;
-    return `<select id="rtc"><option value="">All spending</option>${S.cats.map((c) => `<option value="${c.id}" ${c.id === cat ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>${svg}<p class="muted small">${plan ? 'The dashed line is your budget. ' : ''}${isW && !cat ? 'Bills are left out of the weekly bars. ' : ''}${prev.length ? `Average of the ${prev.length} before this one: ${fm(avg)}.` : 'Nothing logged before this one yet.'}${avg && cur > avg * 1.15 ? ' This one is running higher.' : ''}</p>`;
+    return `<select id="rtc"><option value="">All spending</option>${S.cats.map((c) => `<option value="${c.id}" ${c.id === cat ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>${svg}<p class="muted small">${plan ? 'The dashed line is your budget. ' : ''}${isW && !cat ? 'Bills are left out of the weekly bars. ' : ''}${prev.length ? `Average of the ${prev.length} before this one: ${fmBack(avg)}.` : 'Nothing logged before this one yet.'}${avg && cur > avg * 1.15 ? ' This one is running higher.' : ''}</p>`;
   }
   function icsText() {
     const t = C.today(), stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
@@ -1867,8 +1876,8 @@
     return '<button type="button" class="btn small" data-act="rcptPick">Add a photo</button>';
   }
   function reportText(r) {
-    const lines = [(r.per === 'week' ? 'Week of ' : '') + r.title, 'Spent: ' + fm(r.tot) + (r.plan ? ' of ' + fm(r.plan) : ''), 'Last ' + r.per + ': ' + fm(r.prevTot), ''];
-    Object.keys(r.byCat).sort((a, c) => r.byCat[c] - r.byCat[a]).forEach((k) => lines.push(catName(k) + ': ' + fm(r.byCat[k])));
+    const lines = [(r.per === 'week' ? 'Week of ' : '') + r.title, 'Spent: ' + fmBack(r.tot) + (r.plan ? ' of ' + fm(r.plan) : ''), 'Last ' + r.per + ': ' + fmBack(r.prevTot), ''];
+    Object.keys(r.byCat).sort((a, c) => r.byCat[c] - r.byCat[a]).forEach((k) => lines.push(catName(k) + ': ' + fmBack(r.byCat[k])));
     if (r.saved) lines.push('', 'Saved: ' + fm(r.saved));
     return lines.join('\n');
   }
@@ -1929,13 +1938,14 @@
     return h;
   }
 
-  // Possible duplicate: same amount logged within 3 days (banks post a few days late), or a bill you checked off the same month.
+  // Possible duplicate: same amount logged within 3 days (banks post a few days late), or a bill you checked off the same month
+  // or within 5 days, because a bill due on the 31st often posts in the next month.
   // One logged purchase only explains one row, so two coffees at the same price are not both called duplicates.
   function buildItems(rows) {
     const keys = new Set(), used = new Set();
     return rows.map((r) => {
       const amt = r.refund ? -r.amount : r.amount, k = C.dupKey(r.date, amt), c = C.cents(amt);
-      const near = S.expenses.filter((e) => !used.has(e.id) && C.cents(e.amount) === c && (e.source === 'bill' ? C.monthKey(e.date) === C.monthKey(r.date) : Math.abs(C.daysBetween(e.date, r.date)) <= 3))
+      const near = S.expenses.filter((e) => !used.has(e.id) && C.cents(e.amount) === c && (e.source === 'bill' && C.monthKey(e.date) === C.monthKey(r.date) || Math.abs(C.daysBetween(e.date, r.date)) <= (e.source === 'bill' ? 5 : 3)))
         .sort((x, y) => Math.abs(C.daysBetween(x.date, r.date)) - Math.abs(C.daysBetween(y.date, r.date)))[0];
       if (near) used.add(near.id);
       const dup = !!near || keys.has(k); if (!near) keys.add(k);
@@ -2169,7 +2179,7 @@
       <details class="more" ${e || preDate ? 'open' : ''}><summary>More options <span class="muted small">date, card, refund, savings</span></summary>
       <label class="check"><input type="checkbox" name="refund" ${e && e.amount < 0 ? 'checked' : ''}>Refund or return, money came back</label>
       <label class="f">Receipt photo</label><div id="rcptbox">${rcptBoxHTML()}</div><input type="file" id="rcptfile" accept="image/*" hidden>
-      <label class="f">Card or account</label><select name="account">${S.accounts.map((a) => `<option value="${a.id}" ${a.id === acct ? 'selected' : ''}>${esc(a.name)}${a.last4 ? ' ' + esc(a.last4) : ''}</option>`).join('')}<option value="cash" ${acct === 'cash' ? 'selected' : ''}>Cash or other</option></select>
+      <label class="f">Card or account</label><select name="account">${S.accounts.map((a) => `<option value="${a.id}" ${a.id === acct ? 'selected' : ''}>${esc(a.name)}${a.last4 ? ' ' + esc(a.last4) : ''}</option>`).join('')}<option value="cash" ${acct === 'cash' ? 'selected' : ''}>Cash or other</option>${e && e.account && e.account !== 'cash' && !acctOk(e.account) ? `<option value="${esc(e.account)}" selected>An account you deleted</option>` : ''}</select>
       <div id="datemore">${gasDay ? '' : dateRow}</div>
       ${e && e.forOther ? `<label class="mt check"><input type="checkbox" name="forOther" checked>Bought for ${esc(e.forOther)}, does not count as my spending</label>` : ''}
       <label class="f">Paid from</label>${srcOpts(e)}
@@ -2195,7 +2205,7 @@
     refundCame(fd) {
       const e = S.expenses.find((x) => x.id === fd.get('id')); if (!e) return;
       const amount = C.round2(C.num(fd.get('amount'))); if (!(amount > 0)) { toast('Enter the amount'); return; }
-      const r = Object.assign({ id: uid(), amount: -amount, cat: e.cat, note: 'Refund: ' + (e.note || catName(e.cat)), account: e.account, date: fd.get('date') || C.today(), takeout: false, source: 'manual' }, refundFlags(e));
+      const r = Object.assign({ id: uid(), amount: -amount, cat: e.cat, note: 'Refund: ' + (e.note || catName(e.cat)), account: e.account, date: fd.get('date') || C.today(), takeout: false, source: 'manual', refundOf: { id: e.id, since: e.pendSince || e.date } }, refundFlags(e));
       S.expenses.push(r); applyBal(r); e.refundPending = false; delete e.pendSince;
       const who = iouRefund(e, amount, r);
       save(); closeSheet(); render(); toast(fm(amount) + ' refund saved' + who);
@@ -2212,7 +2222,8 @@
       if (!(amount > 0)) { toast('Enter the amount'); return; }
       const e = { id: uid(), amount, cat: 'insurance', note: 'Car insurance bill', account: fd.get('account'), date, paidFromSavings: false, household: false, fromFund: true, forOther: '', takeout: false, source: 'manual' };
       S.expenses.push(e); applyBal(e);
-      if (g.due && fd.get('next')) g.due = C.addMonths(g.due, 6);
+      // The payment remembers the due date it moved, so deleting it moves it back.
+      if (g.due && fd.get('next')) { e.insDue = { was: g.due, next: C.addMonths(g.due, 6) }; g.due = e.insDue.next; }
       save(); closeSheet(); render(); toast('Paid from the insurance fund');
     },
     cover(fd) {
@@ -2240,7 +2251,7 @@
       if (ui.rcpt) { const id2 = exp.id, data = ui.rcpt; exp.receipt = true; V.putFile(id2, data).catch(() => toast('Could not save the photo')); }
       else if (ui.rcptDel && exp.receipt) { exp.receipt = false; V.delFile(exp.id); }
       ui.rcpt = null; ui.rcptDel = false;
-      S.lastAccount = rec.account; ui.lastCat = cat;
+      if (rec.account === 'cash' || acctOk(rec.account)) S.lastAccount = rec.account; ui.lastCat = cat;
       const wi = !old && fd.get('wish') && S.wish.find((w) => w.id === fd.get('wish'));
       if (wi) { wi.status = 'bought'; wi.decided = rec.date; wi.expId = exp.id; msg = 'Saved. Marked bought on your wishlist.'; }
       save(); closeSheet(); render(); toast(msg);
@@ -2332,7 +2343,7 @@
       if (fd.get('toChk')) { const a = S.accounts.find((x) => x.type === 'checking'); if (a) { a.balance = C.round2((a.balance || 0) + amount); pc.chk = a.id; } }
       // A total typed for the month before all the checks were in. Once the paychecks add up to more, they are the real number.
       const pm = C.monthKey(date), typed = (S.incomeFix || {})[pm], over = typeof typed === 'number' && loggedPay(pm) > typed + 0.004;
-      if (over) delete S.incomeFix[pm];
+      if (over) { delete S.incomeFix[pm]; pc.typed = typed; pc.typedHad = C.round2(loggedPay(pm) - amount); }
       save(); closeSheet(); render(); toast(over ? 'Paycheck logged. It is more than the ' + fm(typed) + ' you typed for ' + C.monthName(pm) + ', so the app counts your paychecks now.' : 'Paycheck logged');
     },
     cardplan(fd) {
@@ -2477,6 +2488,9 @@
       S.ious = S.ious.filter((i) => !(i.expenseId === e.id && !i.payments.length));
       if (e.iouCut) { const i = S.ious.find((x) => x.id === e.iouCut.id); if (i) { i.amount = C.round2(i.amount + e.iouCut.v); i.refunded = C.round2(Math.max(0, (i.refunded || 0) - e.iouCut.v)); if (!i.forgiven) i.settled = remaining(i) <= 0.004; } }
       yrUndo(e);
+      if (e.insDue && S.goals.ins.due === e.insDue.next) S.goals.ins.due = e.insDue.was;
+      // Without this refund the purchase is waiting for one again.
+      const back = e.refundOf && S.expenses.find((x) => x.id === e.refundOf.id); if (back && back.amount > 0) { back.refundPending = true; back.pendSince = e.refundOf.since; }
       if (e.iouForgive) { const i = S.ious.find((x) => x.id === e.iouForgive); if (i) { i.settled = false; delete i.forgiven; } }
       (S.wish || []).forEach((w) => { if (w.expId === e.id && w.status === 'bought') { w.status = 'want'; delete w.expId; } });
       save(); closeSheet(); render(); toast(e.iouForgive ? 'Deleted. The IOU is open again.' : 'Deleted');
@@ -2491,9 +2505,9 @@
     toggleSummerPay(d, el) { setByPay(el.checked); save(); render(); },
     payHistory() {
       const per = payPeriods().slice().reverse();
-      openSheet(`<h2>Past paychecks</h2><p class="muted">Each paycheck until the next one.</p>` + per.map((p) => { const left = C.round2(p.amount - p.spent); return `<div class="item"><div class="row"><b>${C.shortDate(p.start)}${p.end ? ' to ' + C.shortDate(p.end) : ', now'}</b><b>${fm(p.amount)}</b></div><div class="row muted small"><span>Spent ${fm(p.spent)} (spending money ${fm(p.flex)})${p.saved > 0 ? ', moved ' + fm(p.saved) + ' to savings' : ''}</span><span class="${left < 0 ? 'r' : 'g'}">${left < 0 ? fm(-left) + ' over' : fm(left) + ' kept'}</span></div></div>`; }).join('') + `<div class="btns"><button class="btn" data-act="closeSheet">Close</button></div>`);
+      openSheet(`<h2>Past paychecks</h2><p class="muted">Each paycheck until the next one.</p>` + per.map((p) => { const left = C.round2(p.amount - p.spent); return `<div class="item"><div class="row"><b>${C.shortDate(p.start)}${p.end ? ' to ' + C.shortDate(p.end) : ', now'}</b><b>${fm(p.amount)}</b></div><div class="row muted small"><span>Spent ${fmBack(p.spent)} (spending money ${fmBack(p.flex)})${p.saved > 0 ? ', moved ' + fm(p.saved) + ' to savings' : ''}</span><span class="${left < 0 ? 'r' : 'g'}">${left < 0 ? fm(-left) + ' over' : fm(left) + ' kept'}</span></div></div>`; }).join('') + `<div class="btns"><button class="btn" data-act="closeSheet">Close</button></div>`);
     },
-    sheetBg(d, el, ev) { if (ev.target === el) closeSheet(); },
+    sheetBg(d, el, ev) { if (ev.target !== el) return; const wiz = !!$('#sheet form[data-form=wiz]'); closeSheet(); if (wiz) { dropBlankBills(); render(); } },
     bview(d) { if (d.go) { ui.tab = 'budget'; ui.more = null; ui.mk = null; } ui.bview = d.v; render(); if (d.go) window.scrollTo(0, 0); },
     wnav(d) { ui.wOff = Math.min(0, ui.wOff + +d.d); render(); },
     mnav(d) { ui.mk = C.shiftMonthKey(ui.mk || C.monthKey(C.today()), +d.d); render(); },
@@ -2618,6 +2632,12 @@
       const pc = (S.paychecks || []).find((x) => x.id === d.id); if (!pc) return;
       if (!confirm('Delete the ' + fm(pc.amount) + ' paycheck from ' + C.shortDate(pc.date) + '?')) return;
       S.paychecks = S.paychecks.filter((x) => x !== pc);
+      // This paycheck replaced a total you typed for the month. Back to the paychecks from before, or to less than that total, it comes back.
+      const pm = C.monthKey(pc.date);
+      if (typeof pc.typed === 'number' && typeof (S.incomeFix || {})[pm] !== 'number') {
+        const had = loggedPay(pm); if (had <= pc.typed + 0.004 || C.cents(had) === C.cents(pc.typedHad)) { S.incomeFix = S.incomeFix || {}; S.incomeFix[pm] = pc.typed; }
+        else { const o = S.paychecks.find((x) => C.monthKey(x.date) === pm && x.typed === undefined); if (o) { o.typed = pc.typed; o.typedHad = pc.typedHad; } }
+      }
       const mine = (c) => c.fromPay === pc.id || (pc.goals || []).includes(c.id);
       Object.values(S.goals).forEach((g) => { (g.contribs || []).filter(mine).forEach(moveBack); g.contribs = (g.contribs || []).filter((c) => !mine(c)); });
       if (pc.chk) { const a = S.accounts.find((x) => x.id === pc.chk); if (a) a.balance = C.round2((a.balance || 0) - pc.amount); }
@@ -2805,7 +2825,7 @@
         const e = { id: uid(), amount: x.refund ? -C.round2(x.amount) : C.round2(x.amount), cat, note: x.desc, account: acct, date: x.date, paidFromSavings: false, household: hh, fromFund: fund, forOther: '', takeout: !x.refund && cat === 'food', source: im.kind, addedAt: new Date().toISOString() };
         // A refund that matches a return you are waiting on goes back where that purchase came from.
         const w = x.refund ? S.expenses.find((p) => p.refundPending && C.cents(p.amount) === C.cents(-e.amount)) : null;
-        if (w) { Object.assign(e, refundFlags(w), { cat: w.cat, takeout: false }); w.refundPending = false; delete w.pendSince; iouRefund(w, -e.amount, e); }
+        if (w) { Object.assign(e, refundFlags(w), { cat: w.cat, takeout: false, refundOf: { id: w.id, since: w.pendSince || w.date } }); w.refundPending = false; delete w.pendSince; iouRefund(w, -e.amount, e); }
         else if (!x.refund && !hh && !fund) { const bl = billFor(e); if (bl) { e.billId = bl.id; if (e.cat !== bl.cat) { e.billCatWas = e.cat; e.cat = bl.cat; } e.takeout = false; linked++; } }
         S.expenses.push(e); applyBal(e);
         n++;
@@ -2907,6 +2927,7 @@
       if (path === 'leftover.start' && !/^\d{4}-\d{2}$/.test(el.value)) { el.value = LO().start; return; }
       if (fwm) setFoodWeek(fwm[1], el.value);
       else if (el.dataset.t === 'n') { const n = C.round2(C.num(el.value)); setPath(path, /^accounts\./.test(path) ? n : Math.abs(n)); }
+      else if (/\.name$/.test(path) && !el.value.trim()) { el.value = path.split('.').reduce((o, k) => o[k], S); toast('It needs a name'); return; }
       else setPath(path, el.value);
       save();
       if (el.dataset.re) { if (el.tagName === 'SELECT') render(); else setTimeout(renderWhenIdle, 0); }
@@ -3677,14 +3698,14 @@
     h += `<div class="seg"><button class="${n === 6 ? 'on' : ''}" data-act="tnSet" data-v="6">6 months</button><button class="${n === 12 ? 'on' : ''}" data-act="tnSet" data-v="12">12 months</button></div>`;
     h += card('By month', `<select id="tcat"><option value="">All spending</option>${S.cats.map((c) => `<option value="${c.id}" ${c.id === cat ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>${trendBars(pts, plan)}` +
       `<p class="muted small">${plan ? 'The dashed line is your monthly budget. ' : ''}The bright bar is this month so far.</p>` +
-      `<div class="row item"><span>This month so far</span><b>${fm(now)}</b></div>` +
+      `<div class="row item"><span>This month so far</span><b>${fmBack(now)}</b></div>` +
       (pace !== null ? `<div class="row item"><span>On pace for</span><b class="${avg && pace > avg * 1.15 ? 'r' : ''}">${fm(pace)}</b></div>` : '') +
       (past.length ? `<div class="row item"><span>Average month before this</span><b>${fm(avg)}</b></div>` : ''));
     const ct = catTrends();
     let inner = '';
     if (ct.recentN < 1 || ct.beforeN < 1) inner += `<p class="muted">This compares your last 3 full months with the 3 before them. It needs a few months of logging first, so check back later. For now it shows each category so far.</p>`;
     else inner += `<p class="muted small">Your last ${ct.recentN} full month${ct.recentN === 1 ? '' : 's'} compared with the ${ct.beforeN} before ${ct.recentN === 1 ? 'it' : 'them'}, as a monthly average.</p>`;
-    inner += ct.list.length ? ct.list.map((x) => `<div class="item"><div class="row"><span class="t">${esc(x.c.name)}</span><span class="${x.cls}"><b>${esc(x.tag)}</b></span></div><div class="muted small">${ct.recentN ? fm(x.r) + ' a month lately' + (x.b !== null && x.b > 0.004 ? ', was ' + fm(x.b) : '') + '. ' : ''}This month ${fm(x.now)}${x.pace !== null && x.now > 0 ? ', on pace for ' + fm(x.pace) : ''}.</div></div>`).join('') : '<p class="muted">Nothing logged yet.</p>';
+    inner += ct.list.length ? ct.list.map((x) => `<div class="item"><div class="row"><span class="t">${esc(x.c.name)}</span><span class="${x.cls}"><b>${esc(x.tag)}</b></span></div><div class="muted small">${ct.recentN ? fm(x.r) + ' a month lately' + (x.b !== null && x.b > 0.004 ? ', was ' + fm(x.b) : '') + '. ' : ''}This month ${fmBack(x.now)}${x.pace !== null && x.now > 0 ? ', on pace for ' + fm(x.pace) : ''}.</div></div>`).join('') : '<p class="muted">Nothing logged yet.</p>';
     h += card('Going up or down', inner);
     h += `<button class="btn" data-act="openMore" data-v="recap">Weekly and monthly reports</button>`;
     return h;

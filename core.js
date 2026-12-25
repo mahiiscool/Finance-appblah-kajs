@@ -1,6 +1,6 @@
 (function (root) {
   'use strict';
-  const Core = { VERSION: 'money-v73' };
+  const Core = { VERSION: 'money-v74' };
   const pad = (n) => String(n).padStart(2, '0');
   Core.ymd = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
   Core.parse = (s) => { const p = s.split('-').map(Number); return new Date(p[0], p[1] - 1, p[2]); };
