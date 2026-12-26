@@ -1,5 +1,56 @@
 [
   {
+    "v": 74,
+    "date": "2026-12-25",
+    "title": "More bugs fixed",
+    "items": [
+      {
+        "type": "fix",
+        "text": "Cancelling a subscription you already paid this month no longer hides money you still owe for the others. On track to save was a little too high before."
+      },
+      {
+        "type": "fix",
+        "text": "Two subscriptions at the same price no longer get mixed up. If you cancelled one after paying it, the other one could be skipped that month."
+      },
+      {
+        "type": "fix",
+        "text": "A bill due at the very end of a month that your bank posts a few days later is now caught as a duplicate when you import, so it is not counted twice."
+      },
+      {
+        "type": "fix",
+        "text": "If a big overspend uses up all of next week, the app now shows $0.00 to spend. Before, it could say you had money for the week when you were already over."
+      },
+      {
+        "type": "fix",
+        "text": "Spending exactly your weekly money no longer says you are $0.00 over."
+      },
+      {
+        "type": "fix",
+        "text": "A week or month where you got more back than you spent now says back, on Home, in Budget, in reports, and in the summary you share. It used to look like spending."
+      },
+      {
+        "type": "fix",
+        "text": "Can I afford this no longer says you are over budget when the price is exactly what you have left."
+      },
+      {
+        "type": "fix",
+        "text": "Deleting a paycheck brings back the month total you typed, if that paycheck had replaced it."
+      },
+      {
+        "type": "fix",
+        "text": "Deleting an insurance payment puts the old due date back, and deleting a refund puts the purchase back to waiting for its refund."
+      },
+      {
+        "type": "fix",
+        "text": "Editing an old purchase from an account you deleted no longer moves it to checking."
+      },
+      {
+        "type": "fix",
+        "text": "Spending types and bills can no longer be left with an empty name, and closing setup after Add a bill no longer leaves an empty bill behind."
+      }
+    ]
+  },
+  {
     "v": 73,
     "date": "2026-12-22",
     "title": "Opens faster, and safer updates",

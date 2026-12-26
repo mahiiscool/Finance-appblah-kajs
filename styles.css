@@ -1,4 +1,4 @@
-/* money-v73 */
+/* money-v74 */
 :root{
   --f-default:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif; --f-serif:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,"Noto Serif",serif; --f-rounded:ui-rounded,"SF Pro Rounded","Arial Rounded MT Bold","Varela Round",Nunito,-apple-system,"Segoe UI",Roboto,sans-serif; --f-mono:ui-monospace,"SF Mono","Roboto Mono",Menlo,Consolas,monospace; --font:var(--f-default);
   --bg:#0a1120; --card:#111b33; --line:#1f2f55; --btn:#1a2744; --text:#e8edf7; --muted:#9aa7c2;
